@@ -52,6 +52,15 @@ class RuleParams:
     declare: str | int = "always"  # "always" | "never" | N = only with >= N unseen waits
     calls: str = "shanten"  # "shanten" | "keep" | "near" | "ready" | "never"
     value_pon: float = 0.0  # bonus for ponning a dragon or our seat/round wind (1 tai)
+    # with calls="shanten": call only when the hand is at most this far from ready after the
+    # call (a closed hand keeps the concealed-hand tai); 9 = no limit
+    call_pon_max: int = 9
+    call_chi_max: int = 9
+    # all-pungs hand (碰碰胡, 4 tai): once this many pairs/pungs are held (melded pungs count)
+    # and nothing is chowed, breaking a pair costs `toitoi_w` and chows are refused; 0 = off
+    toitoi: int = 0
+    toitoi_w: float = 0.0
+    value_keep: float = 0.0  # cost of breaking a pair of dragons or our seat/round wind
     flush: int = 0  # chase a one-suit hand once this many tiles fit it; 0 = off
     flush_far: float = 4.0  # discard bonus for a stray tile while many remain
     flush_near: float = 12.0  # ... once at most three stray tiles remain
@@ -108,6 +117,8 @@ class RuleAgent:
                 elif state.drawable() < P.late_wall:
                     fold = P.fold_late_near if current <= 1 else P.fold_late_far
             flush_suit = self._flush_suit(state, seat, counts)
+            toitoi = self._toitoi(state, seat, counts)
+            value_tiles = {31, 32, 33, 27 + state.seat_wind(seat), 27 + state.round_wind}
             probs = None
             if P.danger_model and (P.dm_always or fold):
                 from ai.danger_model import predict
@@ -124,6 +135,12 @@ class RuleAgent:
                 if flush_suit is not None and a.tile is not None and \
                         a.type in (ActionType.DISCARD, ActionType.TING):
                     score += self._flush_bonus(a.tile, flush_suit, counts)
+                if a.tile is not None and a.type in (ActionType.DISCARD, ActionType.TING) \
+                        and a.tile < 34 and counts[a.tile] >= 2:
+                    if toitoi:
+                        score -= P.toitoi_w
+                    if a.tile in value_tiles:
+                        score -= P.value_keep
                 if fold and a.type in (ActionType.DISCARD, ActionType.TING) and a.tile is not None:
                     if probs is not None:
                         danger = float(probs[a.tile]) if a.tile < 34 else 0.0
@@ -138,6 +155,15 @@ class RuleAgent:
             for a in legal:
                 out[a] = self._response_score(a, counts, n_melds, base, state, seat)
         return out
+
+    def _toitoi(self, state: GameState, seat: int, counts: list[int]) -> bool:
+        """Chasing all pungs: enough pairs/pungs, and no chow among the melds."""
+        if not self.params.toitoi:
+            return False
+        if any(not m.is_triplet for m in state.melds[seat]):
+            return False
+        groups = sum(1 for c in counts if c >= 2) + len(state.melds[seat])
+        return groups >= self.params.toitoi
 
     def _flush_suit(self, state: GameState, seat: int, counts: list[int]) -> int | None:
         """The suit to chase when enough of the hand (and every meld) already fits it."""
@@ -220,6 +246,8 @@ class RuleAgent:
         value_tiles = {31, 32, 33, 27 + state.seat_wind(seat), 27 + state.round_wind}
         if P.value_pon and a.type is ActionType.PON and t in value_tiles and after <= base:
             return 2.0 + P.value_pon  # a value pon is worth a tai even without progress
+        if a.type not in (ActionType.PON, ActionType.KONG) and self._toitoi(state, seat, counts):
+            return -1.0  # a chow ends the all-pungs hand
         if P.calls == "never":
             return -1.0
         if P.calls == "ready":
@@ -228,7 +256,8 @@ class RuleAgent:
             return 2.0 if after < base and after <= 1 else -1.0
         if P.calls == "keep":  # also when the call keeps shanten (more chances to win fast)
             return 2.0 if after < base else (0.5 if after == base else -1.0)
-        return 2.0 if after < base else -1.0
+        limit = P.call_pon_max if a.type is ActionType.PON else P.call_chi_max
+        return 2.0 if after < base and after <= limit else -1.0
 
     # -------------------------------------------------------------- policy
     def act(self, state: GameState, seat: int, legal: list[Action]) -> Action:

@@ -36,8 +36,10 @@ class MahjongEnv(gym.Env[dict[str, np.ndarray], int]):
         rotate_seat: bool = False,
         render_mode: str | None = None,
         history_length: int = 0,
+        oracle: bool = False,
     ) -> None:
         super().__init__()
+        self.oracle = oracle  # info["oracle"]: hidden-information features for a critic
         if history_length < 0:
             raise ValueError("history_length must be nonnegative")
         self.history_length = history_length
@@ -117,6 +119,10 @@ class MahjongEnv(gym.Env[dict[str, np.ndarray], int]):
         assert g is not None
         mask = mask_for(g, self.seat) if g.phase is not Phase.ENDED else np.zeros(N_ACTIONS, bool)
         info: dict[str, Any] = {"legal_mask": mask, "seat": self.seat}
+        if self.oracle:
+            from ai.oracle import oracle_features
+
+            info["oracle"] = oracle_features(g, self.seat)
         if g.result is not None:
             info["result"] = g.result
         return info

@@ -51,8 +51,14 @@ SPACE: list[tuple[str, float, float]] = [
     ("threat_turn", 6.0, 20.0),  # above 18 → 0 (off)
     ("threat_scale", 0.1, 1.0),
     ("declare", 0.5, 7.5),  # below 1.5 → "always", else only with that many unseen waits
+    ("call_pon_max", -0.5, 6.5),  # above 5.5 → 9 (no limit)
+    ("call_chi_max", -0.5, 6.5),
+    ("toitoi", 3.5, 8.5),  # above 7.5 → 0 (off)
+    ("toitoi_w", 0.0, 15.0),
+    ("value_keep", 0.0, 15.0),
 ]
-INTS = {"flush", "late_wall", "threat_melds", "threat_turn", "declare"}
+INTS = {"flush", "late_wall", "threat_melds", "threat_turn", "declare", "call_pon_max",
+        "call_chi_max", "toitoi"}
 
 
 def to_params(x: np.ndarray) -> RuleParams:
@@ -66,13 +72,19 @@ def to_params(x: np.ndarray) -> RuleParams:
         values["flush"] = 0
     if raw["threat_melds"] > 4.25:
         values["threat_melds"] = 0
+    if raw["toitoi"] > 7.5:
+        values["toitoi"] = 0
     if raw["threat_turn"] > 18.5:
         values["threat_turn"] = 0
+    for name in ("call_pon_max", "call_chi_max"):
+        if raw[name] > 5.5:
+            values[name] = 9
     values["declare"] = "always" if raw["declare"] < 1.5 else values["declare"]
     return RuleParams(**values)
 
 
-OFF = {"flush": 10.0, "threat_melds": 4.4, "threat_turn": 19.5}
+OFF = {"flush": 10.0, "threat_melds": 4.4, "threat_turn": 19.5, "toitoi": 8.0}
+NO_LIMIT = {"call_pon_max": 6.0, "call_chi_max": 6.0}  # where "9 = no limit" sits in the box
 
 
 def from_params(p: RuleParams) -> np.ndarray:
@@ -83,6 +95,8 @@ def from_params(p: RuleParams) -> np.ndarray:
         v = d[name]
         if name in OFF and v == 0:
             v = OFF[name]
+        elif name in NO_LIMIT and v == 9:
+            v = NO_LIMIT[name]
         elif name == "declare":
             v = 1.0 if v in ("always", "never") else float(v)
         out.append((float(v) - lo) / (hi - lo))

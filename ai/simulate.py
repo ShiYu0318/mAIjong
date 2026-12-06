@@ -84,6 +84,10 @@ def make_agent(spec: str, seed: int) -> Agent:
             params = LEVEL5_PARAMS
         return SearchAgent(samples=samples, seed=seed, params=params,
                            defense="defense" in parts[1:])
+    if name == "bis":  # bis:world=oracle|uniform|belief,samples=16,k=3,z=1.5
+        from ai.agents.bis_agent import bis_agent
+
+        return bis_agent(arg, seed)
     if name == "vote" and arg:  # vote:lv5+rule+bc_v3, majority of several agents
         from ai.agents.vote_agent import vote_agent
 

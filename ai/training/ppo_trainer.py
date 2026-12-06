@@ -19,6 +19,7 @@ import torch
 from ai.agents.neural_agent import PolicyAgent, save_checkpoint
 from ai.env import MahjongEnv
 from ai.models.ppo_model import ActorCritic
+from ai.oracle import ORACLE_DIM
 from ai.reward import REWARD_PRESETS
 from ai.training.device import DEVICE_CHOICES, pick_device
 from ai.training.evaluate import evaluate
@@ -52,6 +53,7 @@ class PPOConfig:
     hierarchical: bool = True
     use_history: bool = False
     history_length: int = 128
+    oracle_critic: bool = False  # value head also sees hidden information (ai.oracle)
     seed: int = 0
     extra: dict[str, Any] = field(default_factory=dict)
     device: str = "auto"  # see ai.training.device
@@ -84,7 +86,8 @@ def train_ppo(cfg: PPOConfig, out: Path, init: Path | None = None, run: str = "p
     torch.manual_seed(cfg.seed)
     dev = pick_device(cfg.device)
     model_config = {"hierarchical": cfg.hierarchical, "use_transformer": False,
-                    "use_history": cfg.use_history, "history_length": cfg.history_length}
+                    "use_history": cfg.use_history, "history_length": cfg.history_length,
+                    "oracle_dim": ORACLE_DIM if cfg.oracle_critic else 0}
     model = ActorCritic(**model_config)
     if init is not None:
         state = torch.load(init, map_location="cpu", weights_only=False)["state_dict"]
@@ -96,21 +99,23 @@ def train_ppo(cfg: PPOConfig, out: Path, init: Path | None = None, run: str = "p
         reference = ActorCritic(**model_config)
         reference.load_state_dict(model.state_dict())
         reference.to(dev).eval()
-    value_params = {id(p) for p in model.value.parameters()}
+    value_params = {id(p) for m in model.value_modules() for p in m.parameters()}
     league = League(model_config, rule_share=cfg.rule_share, seed=cfg.seed)
     league.add(model)
     logger = MetricsLogger(run, {"kind": "ppo", **cfg.__dict__, "init": str(init)})
 
     reward_config = {**REWARD_PRESETS[cfg.reward], "discount_gamma": cfg.gamma}
     envs = [MahjongEnv(rotate_seat=True, seed=cfg.seed * 1000 + i, reward_config=reward_config,
-                       history_length=cfg.history_length if cfg.use_history else 0)
+                       history_length=cfg.history_length if cfg.use_history else 0,
+                       oracle=cfg.oracle_critic)
             for i in range(cfg.n_envs)]
-    obs, masks = [], []
+    obs, masks, orac = [], [], []
     for e in envs:
         e.opponent_agents = league.opponents()
         o, info = e.reset()
         obs.append(o)
         masks.append(info["legal_mask"])
+        orac.append(info.get("oracle"))
 
     best_eval: dict[str, float] = {}
     t0 = time.time()
@@ -127,15 +132,21 @@ def train_ppo(cfg: PPOConfig, out: Path, init: Path | None = None, run: str = "p
         keys = ("tiles", "scalars", "mask", "act", "logp", "val", "rew", "done")
         if cfg.use_history:
             keys += ("history", "history_mask")
+        if cfg.oracle_critic:
+            keys += ("oracle",)
         buf: dict[str, list[Any]] = {k: [] for k in keys}
         model.eval()
         for _ in range(cfg.rollout_steps):
             t, s = _stack(obs)
             m = torch.from_numpy(np.stack(masks))
             history = _history(obs)
+            extra = dict(history)
+            if cfg.oracle_critic:
+                extra["oracle"] = torch.from_numpy(np.stack(orac))
+                buf["oracle"].append(extra["oracle"])
             with torch.no_grad():  # the buffer stays on the CPU; only the forward pass moves
                 logp, val = model(t.to(dev), s.to(dev), m.to(dev),
-                                  **{k: v.to(dev) for k, v in history.items()})
+                                  **{k: v.to(dev) for k, v in extra.items()})
                 logp, val = logp.cpu(), val.cpu()
                 act = torch.distributions.Categorical(logits=logp).sample()
             buf["tiles"].append(t)
@@ -160,14 +171,18 @@ def train_ppo(cfg: PPOConfig, out: Path, init: Path | None = None, run: str = "p
                     o, info = e.reset()
                 obs[i] = o
                 masks[i] = info["legal_mask"]
+                orac[i] = info.get("oracle")
             buf["rew"].append(torch.tensor(rew, dtype=torch.float32))
             buf["done"].append(torch.tensor(done, dtype=torch.float32))
 
         # GAE over the rollout (per env column)
         with torch.no_grad():
             t, s = _stack(obs)
+            extra = dict(_history(obs))
+            if cfg.oracle_critic:
+                extra["oracle"] = torch.from_numpy(np.stack(orac))
             _, next_val = model(t.to(dev), s.to(dev), torch.from_numpy(np.stack(masks)).to(dev),
-                                 **{k: v.to(dev) for k, v in _history(obs).items()})
+                                 **{k: v.to(dev) for k, v in extra.items()})
             next_val = next_val.cpu()
         T = cfg.rollout_steps
         vals = torch.stack(buf["val"])
@@ -191,6 +206,8 @@ def train_ppo(cfg: PPOConfig, out: Path, init: Path | None = None, run: str = "p
         }
         if cfg.use_history:
             flat.update({k: torch.cat(buf[k]) for k in ("history", "history_mask")})
+        if cfg.oracle_critic:
+            flat["oracle"] = torch.cat(buf["oracle"])
         flat["adv"] = (flat["adv"] - flat["adv"].mean()) / (flat["adv"].std() + 1e-8)
         n = len(flat["act"])
         model.train()
@@ -201,7 +218,8 @@ def train_ppo(cfg: PPOConfig, out: Path, init: Path | None = None, run: str = "p
                 b = perm[i:i + cfg.mini_batch]
                 mb = {k: v[b].to(dev) for k, v in flat.items()}
                 history = {k: mb[k] for k in ("history", "history_mask") if k in mb}
-                logp_all, v = model(mb["tiles"], mb["scalars"], mb["mask"], **history)
+                logp_all, v = model(mb["tiles"], mb["scalars"], mb["mask"], **history,
+                                    **({"oracle": mb["oracle"]} if "oracle" in mb else {}))
                 logp = logp_all.gather(1, mb["act"][:, None]).squeeze(1)
                 ratio = (logp - mb["logp"]).exp()
                 a = mb["adv"]
@@ -278,6 +296,8 @@ def main() -> None:
     ap.add_argument("--history", action="store_true",
                     help="encode visible event history with a GRU")
     ap.add_argument("--history-length", type=int, default=128)
+    ap.add_argument("--oracle-critic", action="store_true",
+                    help="the value head also sees hidden information (ai.oracle)")
     ap.add_argument("--run", default=f"ppo-{int(time.time())}")
     ap.add_argument("--device", choices=DEVICE_CHOICES, default="auto",
                     help="auto = CUDA when available, else CPU (rollouts always step on the CPU)")
@@ -286,7 +306,7 @@ def main() -> None:
                     eval_every=args.eval_every, eval_hands=args.eval_hands, lr=args.lr,
                     kl_coeff=args.kl, value_warmup=args.warmup, rule_share=args.rule_share,
                     reward=args.reward, device=args.device, use_history=args.history,
-                    history_length=args.history_length)
+                    history_length=args.history_length, oracle_critic=args.oracle_critic)
     print(train_ppo(cfg, args.out, args.init, args.run))
 
 

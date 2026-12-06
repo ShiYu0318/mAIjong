@@ -43,7 +43,8 @@ NEG = -1e9
 
 class ActorCritic(nn.Module):
     def __init__(self, hierarchical: bool = True, use_transformer: bool = False,
-                 use_history: bool = False, history_length: int = 128) -> None:
+                 use_history: bool = False, history_length: int = 128,
+                 oracle_dim: int = 0) -> None:
         super().__init__()
         if history_length < 1:
             raise ValueError("history_length must be positive")
@@ -62,6 +63,15 @@ class ActorCritic(nn.Module):
         else:
             self.policy = nn.Linear(LATENT, N_ACTIONS)
         self.value = nn.Sequential(nn.Linear(LATENT, 128), nn.ReLU(), nn.Linear(128, 1))
+        # oracle critic: the value also sees hidden information (ai.oracle); the policy never
+        self.oracle_dim = oracle_dim
+        if oracle_dim:
+            self.oracle_value = nn.Sequential(
+                nn.Linear(LATENT + oracle_dim, 256), nn.ReLU(), nn.Linear(256, 128), nn.ReLU(),
+                nn.Linear(128, 1))
+
+    def value_modules(self) -> list[nn.Module]:
+        return [self.value] + ([self.oracle_value] if self.oracle_dim else [])
 
     def logits(self, h: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
         """Masked flat log-probabilities (B, 108); illegal actions get -1e9."""
@@ -89,16 +99,19 @@ class ActorCritic(nn.Module):
         supplied = set(state)
         missing = expected - supplied
         history_keys = {k for k in expected if k.startswith(("history_encoder.", "history_fuse."))}
+        missing -= {k for k in missing if k.startswith("oracle_value.")}
         if supplied - expected or (missing and missing != history_keys):
             raise ValueError("Warm start requires all base weights and a complete history branch")
-        self.load_state_dict(state, strict=not missing)
+        self.load_state_dict(state, strict=not (expected - supplied))
 
     def forward(self, tiles: torch.Tensor, scalars: torch.Tensor, mask: torch.Tensor,
-                history: torch.Tensor | None = None, history_mask: torch.Tensor | None = None
-                ) -> tuple[torch.Tensor, torch.Tensor]:
+                history: torch.Tensor | None = None, history_mask: torch.Tensor | None = None,
+                oracle: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
         h = self.encoder(tiles, scalars)
         if self.use_history:
             if history is None or history_mask is None:
                 raise ValueError("History-enabled policies require history and history_mask")
             h = h + self.history_fuse(self.history_encoder(history, history_mask))
+        if self.oracle_dim and oracle is not None:
+            return self.logits(h, mask), self.oracle_value(torch.cat([h, oracle], -1)).squeeze(-1)
         return self.logits(h, mask), self.value(h).squeeze(-1)
