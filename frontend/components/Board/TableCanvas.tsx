@@ -1,6 +1,6 @@
 "use client";
 
-import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Application, Container, Graphics, Sprite, Texture, type Ticker } from "pixi.js";
 import { useEffect, useRef } from "react";
 import type { GameView, MeldView, PlayerView } from "@/lib/protocol";
 import { sfx } from "@/lib/sfx";
@@ -99,6 +99,22 @@ interface Memory {
   generation: number;
 }
 const memories = new WeakMap<Application, Memory>();
+const running = new WeakMap<Application, number>();
+
+/** The ticker repaints every display frame, so it runs only while an animation does;
+ * otherwise the scene is painted once per change. `frame` returns false when finished. */
+function animate(app: Application, frame: (deltaMS: number) => boolean) {
+  const step = (ticker: Ticker) => {
+    if (frame(ticker.deltaMS)) return;
+    app.ticker.remove(step);
+    const left = running.get(app)! - 1;
+    running.set(app, left);
+    if (left === 0) app.ticker.stop();
+  };
+  running.set(app, (running.get(app) ?? 0) + 1);
+  app.ticker.add(step);
+  app.ticker.start();
+}
 
 /** Tween a sprite from an offset to its resting place; stops if the scene is redrawn. */
 function tweenIn(app: Application, mem: Memory, s: Sprite, from: { dx: number; dy: number; scale?: number },
@@ -110,12 +126,9 @@ function tweenIn(app: Application, mem: Memory, s: Sprite, from: { dx: number; d
   const h = s.height;
   const k0 = from.scale ?? 1;
   let t = 0;
-  const step = (ticker: { deltaMS: number }) => {
-    if (mem.generation !== gen || s.destroyed) {
-      app.ticker.remove(step);
-      return;
-    }
-    t = Math.min(1, t + ticker.deltaMS / ms);
+  const frame = (deltaMS: number) => {
+    if (mem.generation !== gen || s.destroyed) return false;
+    t = Math.min(1, t + deltaMS / ms);
     const e = 1 - (1 - t) ** 3;
     const k = k0 + (1 - k0) * e;
     s.width = w * k;
@@ -123,29 +136,28 @@ function tweenIn(app: Application, mem: Memory, s: Sprite, from: { dx: number; d
     s.x = toX + from.dx * (1 - e) - (w * k - w) / 2;
     s.y = toY + from.dy * (1 - e) - (h * k - h) / 2;
     s.alpha = Math.min(1, 0.3 + e);
-    if (t >= 1) app.ticker.remove(step);
+    return t < 1;
   };
-  step({ deltaMS: 0 });
-  app.ticker.add(step);
+  frame(0);
+  animate(app, frame);
 }
 
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Breathe a frame's opacity until the scene is redrawn (the latest discard). */
+const PULSE_MS = 3200; // two breaths, ending fully lit
+
+/** Breathe the latest discard's frame, then leave it lit. */
 function pulse(app: Application, mem: Memory, gfx: Graphics) {
   if (reducedMotion()) return;
   const gen = mem.generation;
   let t = 0;
-  const step = (ticker: { deltaMS: number }) => {
-    if (mem.generation !== gen || gfx.destroyed) {
-      app.ticker.remove(step);
-      return;
-    }
-    t += ticker.deltaMS / 1000;
-    gfx.alpha = 0.55 + 0.45 * Math.cos(t * Math.PI * 1.25);
-  };
-  app.ticker.add(step);
+  animate(app, (deltaMS) => {
+    if (mem.generation !== gen || gfx.destroyed) return false;
+    t = Math.min(PULSE_MS, t + deltaMS);
+    gfx.alpha = 0.55 + 0.45 * Math.cos((t / 1000) * Math.PI * 1.25);
+    return t < PULSE_MS;
+  });
 }
 
 function outline(c: Container, s: Sprite, color: number, width = 2.5) {
@@ -207,6 +219,7 @@ function render(app: Application, tex: Textures, sc: Scene) {
   }
   mem.rivers = sc.view.players.map((p) => p.discards.length);
   drawMyHand(app, mem, stage, tex, sc.view.players[me], sc, g);
+  app.render();
 }
 
 function drawRiver(app: Application, mem: Memory, area: Container, tex: Textures, p: PlayerView,
@@ -309,10 +322,13 @@ function drawMyHand(app: Application, mem: Memory, stage: Container, tex: Textur
       s.cursor = "pointer";
       const restY = s.y;
       s.on("pointerover", () => {
-        if (!isSel) s.y = restY - 6;
+        if (isSel) return;
+        s.y = restY - 6;
+        app.render();
       });
       s.on("pointerout", () => {
         s.y = restY;
+        app.render();
       });
       s.on("pointertap", () => {
         if (!isSel) sfx.select();
@@ -375,6 +391,7 @@ export function TableCanvas({ fixed }: { fixed?: StaticTable } = {}) {
         antialias: true,
         resolution: window.devicePixelRatio || 1,
         autoDensity: true,
+        autoStart: false,
       });
       if (disposed) {
         app.destroy(true);
