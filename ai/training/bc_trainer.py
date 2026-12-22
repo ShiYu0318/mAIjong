@@ -33,7 +33,8 @@ from ai.training.metrics import MetricsLogger
 
 def _samples(rec: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     tiles, scalars, masks, actions = [], [], [], []
-    for state, player, aid in replay_states(rec["seed"], rec["actions"]):
+    for state, player, aid in replay_states(rec["seed"], rec["actions"],
+                                            rec.get("ruleset", 1)):
         mask = mask_for(state, player)
         if mask.sum() <= 1:
             continue

@@ -3,7 +3,7 @@
 Agent specs: "random", "rule" (T=0), "rule:1.5", "lv1".."lv5", and any extra specs
 registered with `register_agent` (e.g. neural agents loading checkpoints).
 
-Records are stored compactly as {"seed", "agents", "actions": [[player, action_id], …]}:
+Records are stored compactly as {"seed", "agents", "ruleset", "actions": [[player, id], …]}:
 the engine is deterministic, so every intermediate state can be replayed exactly.
 """
 
@@ -123,9 +123,11 @@ def play_hand(agents: list[Agent], seed: int) -> tuple[GameState, list[list[int]
     return s, actions
 
 
-def replay_states(seed: int, actions: list[list[int]]) -> Iterator[tuple[GameState, int, int]]:
-    """Yield (state before action, player, action_id) for a recorded hand."""
-    s = new_game(seed=seed)
+def replay_states(seed: int, actions: list[list[int]], ruleset: int = 1
+                  ) -> Iterator[tuple[GameState, int, int]]:
+    """Yield (state before action, player, action_id) for a recorded hand. Pass the record's
+    "ruleset"; records from before that field were played under version 1."""
+    s = new_game(seed=seed, ruleset=ruleset)
     for p, aid in actions:
         yield s, p, aid
         s, _ = apply_action(s, p, decode_action(aid))
@@ -216,7 +218,7 @@ def _run_chunk(args: tuple[list[str], list[int], bool, int]) -> tuple[BatchResul
         res.hands += 1
         if keep:
             lines.append(json.dumps({"seed": seed, "agents": order, "actions": actions,
-                                     "result": s.result}, ensure_ascii=False))
+                                     "ruleset": s.ruleset, "result": s.result}, ensure_ascii=False))
     return res, lines
 
 

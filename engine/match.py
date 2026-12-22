@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from engine.game import GameState, Phase, new_game
+from engine.game import RULESET, GameState, Phase, new_game
 from engine.score import ScoringRules
 
 MAX_DEALER_STREAK = 9
@@ -33,7 +33,7 @@ def new_match(
     return MatchState(first_dealer, rounds, first_dealer, rules=rules or ScoringRules())
 
 
-def start_hand(m: MatchState, seed: int | None = None) -> GameState:
+def start_hand(m: MatchState, seed: int | None = None, ruleset: int = RULESET) -> GameState:
     if m.finished:
         raise ValueError("match already finished")
     return new_game(
@@ -43,6 +43,7 @@ def start_hand(m: MatchState, seed: int | None = None) -> GameState:
         dealer_streak=m.dealer_streak,
         scores=m.scores,
         rules=m.rules,
+        ruleset=ruleset,
     )
 
 

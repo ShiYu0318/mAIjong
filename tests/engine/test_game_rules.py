@@ -121,8 +121,13 @@ def test_pass_on_win_locks_until_own_discard():  # E09 過水
     # seat 1 draws the other 6s next: still locked, cannot self-draw
     assert s.turn == 1 and s.last_draw == P("6s")[0]
     assert A.HU not in legal_types(s, 1)
-    s = act(s, 1, A.DISCARD, "6s")
-    assert not s.pass_lock[1]
+    # throwing that winning 6s away does not end it…
+    kept = act(s, 1, A.DISCARD, "6s")
+    assert kept.pass_lock[1]
+    # …discarding a tile that would not have won does
+    s = build([FILLER[:16], TENPAI_6S + " 北", FILLER[:16], FILLER[:16]], turn=1, last_draw="北")
+    s.pass_lock[1] = True
+    assert not act(s, 1, A.DISCARD, "北").pass_lock[1]
 
 
 def test_pon_pass_lock_same_go_around():  # E10 過水碰
@@ -260,3 +265,50 @@ def test_heavenly_hand():
     s = act(s, 0, A.HU)
     ids = {i["id"] for i in s.result["tai_breakdown"]}
     assert "T15" in ids
+
+
+def _declared(hand: str, wall: str, draw: str, **kw) -> GameState:
+    s = build([hand, FILLER[:16], FILLER[:16], FILLER[:16]], wall=wall, last_draw=draw, **kw)
+    s.declared_ting[0] = True
+    return s
+
+
+def test_declared_hand_may_not_kong_away_its_waits():  # E15
+    # 1筒 is needed by the 123p run: the kong would leave the hand no longer ready
+    s = _declared("123m 456m 789m 1111p 23p 78s", "東南西北 9s", "1p")
+    assert A.KONG not in legal_types(s, 0)
+    s.ruleset = 1  # hands stored before the rule still replay
+    assert A.KONG in legal_types(s, 0)
+
+
+def test_declared_hand_may_kong_when_waits_stay():  # E15
+    s = _declared("1111p 123m 456m 789m 57s 東東", "東南西北中發白 6s", "1p")
+    assert Action(A.KONG, P("1p")[0]) in get_legal_actions(s, 0)
+    s = act(s, 0, A.KONG, "1p")
+    assert A.HU in legal_types(s, 0)  # still waiting on 6s, drawn as the replacement
+
+
+def _passed(hand: str, melds: list[Meld], wall: str, draw: str) -> GameState:
+    s = build([hand, FILLER[:16], FILLER[:16], FILLER[:16]], wall=wall, last_draw=draw,
+              melds=[melds, [], [], []])
+    s.pass_lock[0] = True
+    return s
+
+
+def test_added_kong_lifts_a_passed_win_but_concealed_does_not():  # E09
+    pon = Meld(MeldType.PON, tuple(P("999s")), P("9s")[0], 2)
+    s = _passed("9s 123m 456m 789m 57s 東東", [pon], "東南西北中發白 6s", "9s")
+    s = act(s, 0, A.KONG, "9s")
+    assert not s.pass_lock[0] and A.HU in legal_types(s, 0)
+
+    s = _passed("9999s 123m 456m 789m 57s 東東", [], "東南西北中發白 6s", "9s")
+    s = act(s, 0, A.KONG, "9s")
+    assert s.pass_lock[0] and A.HU not in legal_types(s, 0)
+
+
+def test_adding_the_winning_tile_to_a_pon_keeps_the_lock():  # E09
+    # the drawn 6s completes 678s and also matches the exposed 666s
+    pon = Meld(MeldType.PON, tuple(P("666s")), P("6s")[0], 2)
+    s = _passed("6s 123m 456m 789m 78s 東東", [pon], "東南西北中發白 9s", "6s")
+    s = act(s, 0, A.KONG, "6s")
+    assert s.pass_lock[0]

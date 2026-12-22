@@ -26,15 +26,18 @@ def _header(records: list[dict[str, Any]]) -> tuple[dict[str, Any], list[list[in
 
 def _start(meta: dict[str, Any]) -> GameState:
     """The position the recorded actions start from."""
+    ruleset = int(meta.get("ruleset", 1))  # hands stored before the field used version 1
     if meta.get("scenario"):
         from ai.explainability.analysis import _replay_to
 
-        return _replay_to(int(meta["scenario"]["seed"]), int(meta["scenario"]["step"]))
+        s = _replay_to(int(meta["scenario"]["seed"]), int(meta["scenario"]["step"]))
+        s.ruleset = ruleset
+        return s
     rules = ScoringRules(**meta["rules"]) if meta.get("rules") else ScoringRules()
     return new_game(
         int(meta["seed"]), dealer=meta["dealer"], round_wind=meta["round_wind"],
         dealer_streak=meta["dealer_streak"], scores=meta.get("scores_before"), rules=rules,
-        game_id=meta["game_id"],
+        game_id=meta["game_id"], ruleset=ruleset,
     )
 
 

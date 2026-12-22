@@ -38,7 +38,7 @@ def transitions_from_record(record: dict[str, Any], history_length: int = 0
     """
     if history_length < 0:
         raise ValueError('history_length must be nonnegative')
-    state = new_game(seed=int(record['seed']))
+    state = new_game(seed=int(record['seed']), ruleset=int(record.get('ruleset', 1)))
     rows = []
     pending = {}
     decisions = [0] * 4
