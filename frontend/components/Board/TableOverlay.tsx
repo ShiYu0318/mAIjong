@@ -18,7 +18,12 @@ export function useTableLayout(): [(el: HTMLElement | null) => void, TableLayout
   const [g, setG] = useState<TableLayout | null>(null);
   useEffect(() => {
     if (!el) return;
-    const update = () => setG(tableLayout(el.clientWidth, el.clientHeight));
+    const update = () => {
+      setG(tableLayout(el.clientWidth, el.clientHeight));
+      // Pixi only measures its host when the window resizes; a panel opening beside the table
+      // changes the host alone
+      window.dispatchEvent(new Event("resize"));
+    };
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
@@ -213,7 +218,8 @@ function Compass({ g, view, clocks }: {
 }) {
   const t = useT();
   const me = view.you ?? 0;
-  const size = Math.max(48, g.L * 0.2); // larger would cover the first river rows
+  // the rivers start at 0.13 L from the centre; more than a quarter would cover them
+  const size = Math.max(g.L * 0.2, Math.min(48, g.L * 0.25));
   // our own countdown wins; otherwise show whoever is on the clock
   const clock = clocks[me] ?? view.acting.map((s) => clocks[s]).find(Boolean);
   const left = clock?.left ?? null;
@@ -254,7 +260,8 @@ function Compass({ g, view, clocks }: {
             <span key={rel} className={`absolute font-display leading-none font-black transition ${on ? "text-gold drop-shadow-[0_0_8px_rgb(255_204_61/0.9)]" : "text-ivory/45"} ${
               view.dealer === seat ? "rounded-md px-0.5 ring-2 ring-zhong/80" : ""}`}
               style={{ ...style, fontSize: size * (small ? 0.14 : 0.17) }} title={view.dealer === seat ? t("莊") : undefined}>
-              {windName(p.seat_wind)}
+              {/* English winds are words; the initial is all a small compass can hold */}
+              {small ? windName(p.seat_wind)[0] : windName(p.seat_wind)}
             </span>
           );
         })}

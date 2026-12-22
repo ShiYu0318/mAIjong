@@ -505,10 +505,14 @@ test("the invite link can be copied without the clipboard API", async ({ page })
 
 /** Opens a table against three AIs and starts it. The returned function adds messages of its
  * own to what the server sends, for moments that are too rare to wait for. */
-async function openTable(page: Page): Promise<(type: string, payload: object) => void> {
+async function openTable(page: Page, onMessage?: (m: { type: string; payload: object }) => void): Promise<(type: string, payload: object) => void> {
   let send: (m: string) => void = () => {};
   await page.routeWebSocket(/\/ws\//, (ws) => {
-    ws.connectToServer().onMessage((m) => ws.send(m));
+    ws.connectToServer().onMessage((m) => {
+      const frame = JSON.parse(String(m));
+      for (const one of frame.type === "BATCH" ? frame.payload.messages : [frame]) onMessage?.(one);
+      ws.send(m);
+    });
     send = (m) => ws.send(m);
   });
   await page.goto("/");
@@ -622,3 +626,72 @@ test("the raised tile of the lobby hand is not cut off", async ({ page }) => {
     row.lastElementChild!.getBoundingClientRect().top - row.getBoundingClientRect().top);
   expect(gap).toBeGreaterThanOrEqual(0);
 });
+
+test.describe("below the large breakpoint", () => {
+  test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
+
+  test("log and chat open as a sheet and count unread messages", async ({ page }) => {
+    const inject = await openTable(page);
+    const button = page.getByRole("button", { name: /^牌局紀錄與聊天/ });
+    await expect(button).toBeVisible();
+    await expect(page.locator("canvas")).toBeVisible({ timeout: 30_000 });
+    inject("CHAT", { seat: 1, message: "哈囉" });
+    inject("CHAT", { seat: 2, message: "快點啦" });
+    await expect(page.getByRole("button", { name: "牌局紀錄與聊天，2 則未讀" })).toBeVisible();
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const sheet = page.getByRole("dialog", { name: "牌局紀錄與聊天" });
+    await expect(sheet.getByText("快點啦")).toBeVisible();  // unread messages open the chat tab
+    expect(await sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect(page.getByRole("button", { name: "牌局紀錄與聊天", exact: true })).toBeVisible();
+
+    await button.tap();
+    await expect(sheet.getByRole("tab", { name: "牌局紀錄" })).toHaveAttribute("aria-selected", "true");
+    await page.touchscreen.tap(100, 200);
+    await expect(sheet).toBeHidden();
+  });
+});
+
+for (const [width, height] of [[390, 844], [390, 664], [844, 390], [667, 375]]) {
+  test(`a replay shows every player and folds its details at ${width}x${height}`, async ({ page }) => {
+    // a recording of the opening is enough: borrow the view of a running table
+    let view: object | null = null;
+    await openTable(page, (m) => { if (m.type === "STATE_UPDATE") view ??= m.payload; });
+    await expect.poll(() => view, { timeout: 30_000 }).not.toBeNull();
+    const seats = ["訪客", "電腦二號（普通）", "電腦三號（普通）", "電腦四號（普通）"].map((name) => ({ name }));
+    await page.route(/\/games\/sample/, (route) => route.fulfill({
+      json: route.request().url().includes("annotations") ? [] : {
+        game: { seats, round_wind: 0, hand_index: 0, result: { kind: "DRAW" } },
+        frames: [0, 1].map((seq) => ({ seq, view, actor: null, action: null,
+          decision: seq ? { scores: { 0: 1, 1: 0.5 }, chosen: 0, timeout: false } : null })),
+      },
+    }));
+    await page.setViewportSize({ width, height });
+    await page.goto("/replay/sample");
+    const panels = page.locator("[data-seat-panel]");
+    await expect(panels).toHaveCount(4);
+    for (const panel of await panels.all()) await expect(panel).toBeInViewport({ ratio: 1 });
+    const play = page.getByRole("button", { name: "播放", exact: true });
+    expect((await play.boundingBox())!.height).toBeLessThan(40);
+
+    const toggle = page.getByRole("button", { name: "詳情" });
+    await expect(page.getByText("第 0 / 1 步")).toBeHidden();
+    await toggle.click();
+    await page.getByRole("button", { name: "下一步" }).click();
+    await expect(page.getByText("第 1 / 1 步")).toBeInViewport();
+    await expect(page.getByRole("heading", { name: "AI 的判斷" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "結果" })).toBeVisible();
+    for (const panel of await panels.all()) await expect(panel).toBeInViewport({ ratio: 1 });
+    // the canvas follows the table area when the details take part of it
+    await expect.poll(() => page.evaluate(() => {
+      const c = document.querySelector("canvas")!.getBoundingClientRect();
+      const host = document.querySelector("[data-table-felt]")!.parentElement!.getBoundingClientRect();
+      return Math.abs(c.width - host.width) + Math.abs(c.height - host.height);
+    })).toBeLessThan(3);
+    await toggle.click();
+    await expect(page.getByText("第 1 / 1 步")).toBeHidden();
+  });
+}
