@@ -6,12 +6,14 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Check, Download, PanelRight, Share2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { type Annotation, ApiError, apiUrl, authToken, games, type GameSummary, type ReplayFrame } from "@/lib/api";
+import { type Annotation, ApiError, apiUrl, authToken, games, type GameSummary, type HandReview, type ReplayFrame } from "@/lib/api";
 import { actionLabel, describeAction } from "@/lib/actions";
 import { localName, taiName, useT } from "@/lib/i18n";
 import { pressable, typing, useReleasePointerFocus } from "@/components/HUD/TableAccess";
+import { ReviewMarks, ReviewPanel } from "@/components/Replay/ReviewPanel";
 import { MissingState } from "@/components/Game/MissingState";
 import { windName } from "@/lib/tiles";
+import { useAccount } from "@/store/accountStore";
 
 const headerButton = "flex min-h-8 min-w-8 items-center justify-center rounded border border-ivory/30 px-2 py-1 hover:bg-ivory/10 lg:px-3";
 
@@ -34,6 +36,10 @@ export default function ReplayPage() {
   /** below `lg` the step details fold away; the table gets the room until they are asked for */
   const [details, setDetails] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [reviews, setReviews] = useState<Record<number, HandReview | "failed">>({});
+  const userId = useAccount((s) => s.user?.id);
+  const accountLoaded = useAccount((s) => s.loaded);
 
   useEffect(() => {
     games.frames(id).then((d) => {
@@ -42,6 +48,39 @@ export default function ReplayPage() {
       return games.annotations(id).then(setNotes).catch(() => undefined);  // only for real games
     }).catch(() => setError("找不到這段錄影。"));  // translated when shown
   }, [id]);
+
+  // /replay/{id}#review opens the review, on the viewer's own seat when they were in this hand
+  useEffect(() => {
+    const read = () => {
+      if (window.location.hash !== "#review") return;
+      setReviewing(true);
+      setDetails(true);
+      setShowAll(false);
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  const [seatChosen, setSeatChosen] = useState(false);
+  useEffect(() => {
+    if (!reviewing || !game || !accountLoaded || seatChosen) return;
+    setSeatChosen(true);
+    const own = game.seats.findIndex((s) => s?.user_id && s.user_id === userId);
+    if (own >= 0) setSeat(own);
+  }, [reviewing, game, accountLoaded, seatChosen, userId]);
+  const wanted = reviewing && seatChosen && !(seat in reviews) ? seat : null;
+  useEffect(() => {
+    if (wanted === null) return;
+    let alive = true;
+    games.review(id, wanted).then((v) => alive && setReviews((all) => ({ ...all, [wanted]: v })))
+      .catch(() => alive && setReviews((all) => ({ ...all, [wanted]: "failed" })));
+    return () => { alive = false; };
+  }, [id, wanted]);
+  const showTab = (review: boolean) => {
+    setReviewing(review);
+    if (review) setShowAll(false);  // judge the moves by what could be seen
+    window.history.replaceState(null, "", review ? "#review" : window.location.pathname);
+  };
 
   const last = frames ? frames.length - 1 : 0;
   const step = useCallback((d: number) => setI((x) => Math.max(0, Math.min(last, x + d))), [last]);
@@ -89,6 +128,7 @@ export default function ReplayPage() {
   const ranked = decision
     ? Object.entries(decision.scores).map(([a, v]) => [Number(a), v] as const).sort((a, b) => b[1] - a[1]).slice(0, 5)
     : [];
+  const review = reviews[seat];
   const here = notes.filter((n) => n.seq === i);
 
   return (
@@ -103,7 +143,7 @@ export default function ReplayPage() {
         <div className="flex min-w-0 items-center gap-3 text-mist max-sm:order-last max-sm:w-full">
           <label className="flex min-w-0 items-center gap-2">
             <span className="shrink-0">{t("視角")}</span>
-            <select value={seat} onChange={(e) => setSeat(Number(e.target.value))}
+            <select value={seat} onChange={(e) => { setSeatChosen(true); setSeat(Number(e.target.value)); }}
               className="min-w-0 truncate rounded border border-felt-line bg-felt-deep px-2 py-1 text-ivory">
               {names.map((n, k) => <option key={k} value={k}>{n}</option>)}
             </select>
@@ -142,14 +182,28 @@ export default function ReplayPage() {
           <TableCanvas fixed={fixed} />
           {layout && <TableHud g={layout} view={fixed.view} names={fixed.names} />}
         </section>
-        <aside id="replay-details" aria-label={t("這一步的詳情")} className={`${details ? "flex" : "hidden"} shrink-0 flex-col gap-4 overflow-y-auto border-felt-line p-4 text-sm max-lg:portrait:max-h-[30dvh] max-lg:portrait:border-t max-lg:landscape:w-56 max-lg:landscape:border-l max-lg:landscape:p-3 md:max-lg:landscape:w-64 lg:flex lg:w-80 lg:border-l`}>
+        <aside id="replay-details" aria-label={t("這一步的詳情")} className={`${details ? "flex" : "hidden"} shrink-0 flex-col gap-4 overflow-y-auto border-felt-line p-4 text-sm max-lg:portrait:border-t max-lg:landscape:w-56 max-lg:landscape:border-l max-lg:landscape:p-3 md:max-lg:landscape:w-64 lg:flex lg:w-80 lg:border-l ${reviewing ? "max-lg:portrait:max-h-[42dvh]" : "max-lg:portrait:max-h-[30dvh]"}`}>
+          <div role="tablist" aria-label={t("錄影資訊")} className="flex shrink-0 gap-1 rounded-full bg-black/25 p-1">
+            {([[false, "過程"], [true, "檢討"]] as const).map(([on, label]) => (
+              <button key={label} role="tab" aria-selected={reviewing === on} onClick={() => showTab(on)}
+                className={`flex-1 rounded-full px-3 py-1 font-bold ${reviewing === on ? "bg-ivory text-ink" : "text-mist hover:text-ivory"}`}>
+                {t(label)}
+              </button>
+            ))}
+          </div>
           <div>
             <p className="text-mist">{t("第 {i} / {last} 步", { i, last })}</p>
-            <p className="mt-1 text-lg">
+            {/* the review is about the move made next; the one that led here would only confuse */}
+            {!(reviewing && review && review !== "failed" && review.decisions.some((d) => d.step === i)) && <p className="mt-1 text-lg">
               {frame.actor === null ? t("開局") : `${names[frame.actor]} ${describeAction(frame.action!)}`}
-            </p>
+            </p>}
           </div>
-          {decision && (
+          {reviewing && (
+            <ReviewPanel review={review && review !== "failed" ? review : null} failed={review === "failed"}
+              name={names[seat] ?? ""} step={i} onJump={(k) => { setPlaying(false); setI(k); }}
+              onRetry={() => setReviews((all) => Object.fromEntries(Object.entries(all).filter(([k]) => Number(k) !== seat)))} />
+          )}
+          {!reviewing && decision && (
             <div>
               <h2 className="font-display text-xl">{t("AI 的判斷")}{decision.timeout ? t("（逾時代打）") : ""}</h2>
               <ol className="mt-2 space-y-1">
@@ -162,7 +216,7 @@ export default function ReplayPage() {
               </ol>
             </div>
           )}
-          {i === last && game?.result && (
+          {!reviewing && i === last && game?.result && (
             <div>
               <h2 className="font-display text-xl">{t("結果")}</h2>
               <p className="mt-1">
@@ -174,7 +228,7 @@ export default function ReplayPage() {
               </p>
             </div>
           )}
-          <div>
+          <div hidden={reviewing}>
             <h2 className="font-display text-xl">{t("這一步的筆記")}</h2>
             {here.length === 0 && <p className="mt-1 text-mist">{t("還沒有筆記。")}</p>}
             {here.map((n) => <p key={n.id} className="mt-1"><span className="text-mist">{t("{user}：", { user: localName(n.user) })}</span>{n.note}</p>)}
@@ -199,15 +253,19 @@ export default function ReplayPage() {
           </div>
         </aside>
       </div>
-      <footer className="flex items-center gap-2 border-t border-felt-line px-3 py-2 sm:gap-3 sm:px-4 lg:py-3 short:py-1">
+      <footer className="flex flex-wrap items-center gap-2 border-t border-felt-line px-3 py-2 sm:gap-3 sm:px-4 lg:py-3 short:py-1">
         <button onClick={() => step(-1)} aria-label={t("上一步")} className="shrink-0 rounded border border-ivory/30 px-3 py-1">‹</button>
         <button onClick={() => setPlaying(!playing)} className="w-16 shrink-0 rounded bg-ivory py-1 text-center whitespace-nowrap text-ink">
           {playing ? t("暫停") : t("播放")}
         </button>
         <button onClick={() => step(1)} aria-label={t("下一步")} className="shrink-0 rounded border border-ivory/30 px-3 py-1">›</button>
-        <input type="range" min={0} max={last} value={i} onChange={(e) => setI(Number(e.target.value))}
-          aria-label={t("時間軸")} className="min-w-0 flex-1 accent-ivory" />
-        <span className="tabular shrink-0 text-right text-mist lg:w-20">{i}/{last}</span>
+        {/* reviewing on a portrait phone, the marks need the whole width */}
+        <div className={`relative flex min-w-0 flex-1 items-center ${reviewing ? "max-sm:order-first max-sm:mt-1 max-sm:basis-full" : ""}`}>
+          {reviewing && review && review !== "failed" && <ReviewMarks review={review} last={last} />}
+          <input type="range" min={0} max={last} value={i} onChange={(e) => setI(Number(e.target.value))}
+            aria-label={t("時間軸")} className="w-full min-w-0 accent-ivory" />
+        </div>
+        <span className="tabular ml-auto shrink-0 text-right text-mist lg:w-20">{i}/{last}</span>
         <button onClick={() => setDetails(!details)} aria-expanded={details} aria-controls="replay-details"
           className={`flex shrink-0 items-center gap-1.5 rounded border border-ivory/30 px-2 py-1 whitespace-nowrap lg:hidden ${details ? "bg-ivory/15" : ""}`}>
           <PanelRight size={16} strokeWidth={2.4} aria-hidden="true" className="portrait:rotate-90" />{t("詳情")}

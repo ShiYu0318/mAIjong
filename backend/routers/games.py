@@ -6,9 +6,10 @@ only controls listing in the replay explorer.
 
 from __future__ import annotations
 
-from typing import Any
+from functools import lru_cache
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -17,6 +18,7 @@ from backend.deps import OptionalUserDep, PageParam, SessionDep, UserDep
 from backend.models import Game, ReplayAnnotation, User
 from backend.persistence import read_replay
 from backend.replay import ReplayError, build_frames
+from backend.review import review_hand
 from backend.security_middleware import clean_text
 from backend.storage import get_storage
 
@@ -72,6 +74,23 @@ def frames(game_id: str, db: SessionDep) -> dict[str, Any]:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"replay unavailable: {e}") from e
     data["game"] = game_out(g)
     return data
+
+
+@lru_cache(maxsize=256)
+def _review(game_id: str, seat: int) -> dict[str, Any]:
+    """Stored hands never change, so neither does their review."""
+    return review_hand(read_replay(game_id), seat)
+
+
+@router.get("/games/{game_id}/review")
+def review(game_id: str, db: SessionDep, seat: Annotated[int, Query(ge=0, le=3)]
+           ) -> dict[str, Any]:
+    """How one seat's moves compare with the AI's; open to whoever can open the replay."""
+    _game(db, game_id)
+    try:
+        return _review(game_id, seat)
+    except (FileNotFoundError, ReplayError) as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"replay unavailable: {e}") from e
 
 
 @router.get("/users/{user_id}/games")

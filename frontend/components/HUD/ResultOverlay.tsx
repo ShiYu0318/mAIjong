@@ -397,6 +397,11 @@ export function ResultOverlay({ names }: { names: string[] }) {
                 {t("看這手錄影")}
               </a>
             )}
+            {gameId && replayReady && mySeat !== null && (
+              <a href={`/replay/${gameId}#review`} target="_blank" rel="noreferrer" className="text-cyan underline">
+                {t("檢討這手")}
+              </a>
+            )}
             <GameButton variant="ghost" size="sm" onClick={dismiss}>{t("看牌桌")}</GameButton>
           </div>
         )}
