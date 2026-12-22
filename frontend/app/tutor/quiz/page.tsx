@@ -14,6 +14,21 @@ import { CircleHelp } from "lucide-react";
 const VERDICT = { best: "最佳選擇", good: "不錯的選擇", worse: "還有更好的打法" };
 const DIFF = ["", "入門", "中等", "進階"];
 
+type Meld = QuizPosition["opponent_melds"][number][number];
+
+/** One set; concealed kongs come face down from opponents and show their middle when yours. */
+function MeldTiles({ meld, width }: { meld: Meld; width: number }) {
+  const t = useT();
+  const faces = meld.tiles.map((x, i) => (meld.type === "AN_KONG" && (i === 0 || i === 3) ? null : x));
+  const known = meld.tiles.filter((x) => x !== null);
+  const label = known.length ? known.map(tileName).join(t("、")) : t("暗槓");
+  return (
+    <span role="group" aria-label={t("副露：{m}", { m: label })} className="flex gap-[1px]">
+      {faces.map((x, i) => <TileImage key={i} id={x} width={width} />)}
+    </span>
+  );
+}
+
 export default function QuizPage() {
   const t = useT();
   const en = useLocale((s) => s.locale) === "en";
@@ -44,9 +59,9 @@ export default function QuizPage() {
     load();
   }, [load]);
 
-  const choose = async (tile: number) => {
+  const choose = async (tile: number, index: number) => {
     if (!token || answer) return;
-    setPicked(tile);
+    setPicked(index);
     try {
       const a = await tutor.answer(token, tile);
       recordQuiz(a.verdict !== "worse");
@@ -55,6 +70,11 @@ export default function QuizPage() {
       setError(t("評分失敗，請換一題。"));
     }
   };
+
+  // the fresh draw stands apart on the right, as at the table
+  const drawnAt = pos && pos.last_draw !== null ? pos.hand.lastIndexOf(pos.last_draw) : -1;
+  const order = pos ? pos.hand.map((_, i) => i).filter((i) => i !== drawnAt) : [];
+  if (drawnAt >= 0) order.push(drawnAt);
 
   return (
     <PageShell icon={<GameIcon icon={CircleHelp} tone="pink" size={60} />} backHref="/tutor" backLabel={t("AI 教練")} title={t("決策問答")}>
@@ -69,25 +89,42 @@ export default function QuizPage() {
           </p>
           <div className="mt-6 space-y-2">
             {pos.discards.map((d, p) => (
-              <div key={p} className="flex items-center gap-3">
-                <span className="w-20 text-sm text-mist">
+              <div key={p} className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3 py-2 ${pos.declared[p] && p !== pos.seat ? "bg-zhong/15 ring-1 ring-zhong/40" : "bg-black/20"}`}>
+                <span className="w-full text-sm font-black text-mist sm:w-24">
                   {p === pos.seat ? t("你") : t("對手{n}", { n: p + 1 })}{pos.declared[p] ? t("（聽）") : ""}
                 </span>
                 <div className="flex flex-wrap gap-[1px]">{d.map((x, i) => <TileImage key={i} id={x} width={22} />)}</div>
+                {/* your own sets stand next to your hand below */}
+                {p !== pos.seat && pos.opponent_melds[p].map((m, i) => (
+                  <span key={`m${i}`} className="border-l border-white/15 pl-3"><MeldTiles meld={m} width={22} /></span>
+                ))}
               </div>
             ))}
           </div>
-          <div className="panel mt-8 flex flex-wrap items-end gap-[3px] p-4">
-            {pos.hand.map((x, i) => (
-              <button key={i} onClick={() => choose(x)} disabled={!!answer}
-                className={`transition ${picked === x && i === pos.hand.indexOf(x) ? "-translate-y-3 drop-shadow-[0_0_10px_rgb(56_208_255/0.8)]" : "hover:-translate-y-2"}`}
-                aria-label={t("打出 {tile}", { tile: tileName(x) })}>
-                <TileImage id={x} width={44} />
-              </button>
-            ))}
-            {pos.melds.map((m, i) => (
-              <span key={i} className="ml-3 flex gap-[1px]">{m.tiles.map((x, j) => <TileImage key={j} id={x} width={30} />)}</span>
-            ))}
+          <div className="panel mt-8 p-4">
+            <div className="flex flex-wrap items-end gap-[3px]">
+              {order.map((i) => (
+                <button key={i} onClick={() => choose(pos.hand[i], i)} disabled={!!answer}
+                  className={`transition ${i === drawnAt ? "ml-4" : ""} ${picked === i ? "-translate-y-3 drop-shadow-[0_0_10px_rgb(56_208_255/0.8)]" : "hover:-translate-y-2"}`}
+                  aria-label={t(i === drawnAt ? "打出剛摸到的 {tile}" : "打出 {tile}", { tile: tileName(pos.hand[i]) })}>
+                  <TileImage id={pos.hand[i]} width={44} className="h-auto w-9 sm:w-11" />
+                </button>
+              ))}
+            </div>
+            {(pos.melds.length > 0 || pos.flowers.length > 0) && (
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/10 pt-3 text-sm text-mist">
+                {pos.melds.length > 0 && (
+                  <span className="flex flex-wrap items-center gap-2">{t("副露")}
+                    {pos.melds.map((m, i) => <MeldTiles key={i} meld={m} width={30} />)}
+                  </span>
+                )}
+                {pos.flowers.length > 0 && (
+                  <span className="flex flex-wrap items-center gap-2">{t("花牌")}
+                    <span className="flex gap-[1px]">{pos.flowers.map((x) => <TileImage key={x} id={x} width={30} />)}</span>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </>
       )}

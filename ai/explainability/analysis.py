@@ -150,6 +150,12 @@ def generate_quiz(rng: random.Random, difficulty: int = 2) -> QuizPosition:
 
 def quiz_view(q: QuizPosition) -> dict[str, Any]:
     s = q.state
+
+    def meld(p: int, m: Meld) -> dict[str, Any]:
+        # an opponent's concealed kong stays face down, as at the table
+        hidden = m.type is MeldType.AN_KONG and p != q.seat
+        return {**m.to_dict(), **({"tiles": [None] * 4} if hidden else {})}
+
     return {
         "seat": q.seat,
         "hand": list(s.hands[q.seat]),
@@ -157,7 +163,7 @@ def quiz_view(q: QuizPosition) -> dict[str, Any]:
         "melds": [m.to_dict() for m in s.melds[q.seat]],
         "flowers": list(s.flowers[q.seat]),
         "discards": [list(d) for d in s.discards],
-        "opponent_melds": [[m.to_dict() for m in s.melds[p]] for p in range(4)],
+        "opponent_melds": [[meld(p, m) for m in s.melds[p]] for p in range(4)],
         "declared": list(s.declared_ting),
         "seat_wind": s.seat_wind(q.seat),
         "round_wind": s.round_wind,

@@ -88,3 +88,20 @@ def test_analyze_counts_tiles_already_in_melds(client):
     r = client.post("/api/v1/tutor/analyze", json={
         "hand": P("123m 456m 789m 57s 東東"), "melds": [{"type": "PON", "tiles": P("666s")}]})
     assert r.status_code == 200 and r.json()["uke_ire"] == P("6s") and r.json()["uke_count"] == 1
+
+
+def test_quiz_view_keeps_opponents_concealed_kongs_hidden():
+    """#15: the view carries every seat's melds, but not what a concealed kong is made of."""
+    from ai.explainability.analysis import QuizPosition, quiz_view
+    from engine.game import new_game
+    from engine.hand import Meld, MeldType
+
+    s = new_game(seed=1)
+    kong = Meld(MeldType.AN_KONG, (5, 5, 5, 5))
+    pon = Meld(MeldType.PON, (7, 7, 7), 7, 2)
+    s.melds[0], s.melds[1] = [kong], [kong, pon]
+    view = quiz_view(QuizPosition(1, 0, 0, s))
+    assert view["melds"][0]["tiles"] == [5] * 4 == view["opponent_melds"][0][0]["tiles"]
+    hidden, shown = view["opponent_melds"][1]
+    assert hidden["type"] == "AN_KONG" and hidden["tiles"] == [None] * 4
+    assert shown["tiles"] == [7, 7, 7] and view["opponent_melds"][2:] == [[], []]
