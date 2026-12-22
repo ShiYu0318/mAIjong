@@ -87,3 +87,59 @@ def test_sb3_training_arguments():
     assert args[args.index("--bc-data") + 1] == "data/x.jsonl.gz"
     assert args[args.index("--out-dir") + 1].endswith("checkpoints/sb3_job1")
     assert runner.checkpoint_for("job1", "sb3").name == "sb3_best.zip"
+
+
+def test_agent_specs_are_checked_up_front(client, tmp_path, monkeypatch):
+    """#10: bad temperatures, and any file that is not a listed checkpoint, are refused."""
+    from backend.tasks import runner
+
+    (tmp_path / "checkpoints").mkdir()
+    listed = tmp_path / "checkpoints" / "dqn_x.pt"
+    outside = tmp_path / "model.pt"
+    for f in (listed, outside):
+        f.write_bytes(b"x")
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    started = []
+    monkeypatch.setattr(runner, "submit_simulation", lambda *a: started.append(a))
+    monkeypatch.setattr(runner, "start_training", lambda *a: started.append(a))
+
+    def simulate(spec, **extra):
+        return client.post("/api/v1/lab/simulate", json={
+            "seats": [spec, "rule", "rule", "rule"], "n_games": 1, **extra}).status_code
+
+    for bad in ("rule:abc", "rule:nan", "rule:inf", "rule:-1", "rule:", f"dqn:{outside}",
+                f"dqn:{listed.parent}/../model.pt"):
+        assert simulate(bad) == 422, bad
+    assert simulate("rule", seed=10**30) == 422
+    assert not started
+    assert simulate("rule:0.5") == 202 and simulate(f"dqn:{listed}") == 202
+
+    def train(config):
+        return client.post("/api/v1/lab/training",
+                           json={"kind": "ppo", "config": config}).status_code
+
+    assert train({"init": str(outside)}) == 422
+    assert train({"init": "checkpoints/../model.pt"}) == 422
+    assert train({"updates": "many"}) == 422
+    assert train({"init": "checkpoints/dqn_x.pt", "updates": 1}) == 202
+
+
+def test_private_hands_are_listed_only_for_their_players(client):
+    from backend.db import session_factory
+    from backend.models import Game
+    from tests.backend.conftest import auth, register
+
+    alice, a = register(client, "alice")
+    bob, _ = register(client, "bob")
+    with session_factory()() as db:
+        for public in (True, False):
+            db.add(Game(round_wind=0, dealer_seq=0, is_public=public, result={"kind": "DRAW"},
+                        seats=[{"seat": 0, "name": "alice", "user_id": a["id"]}, None, None, None]))
+        db.commit()
+
+    def count(path, token=None):
+        return len(client.get(path, headers=auth(token) if token else {}).json())
+
+    for path in ("/api/v1/lab/replays?include_private=true", f"/api/v1/users/{a['id']}/games"):
+        assert [count(path), count(path, bob), count(path, alice)] == [1, 1, 2], path
+    assert count("/api/v1/lab/replays", alice) == 1

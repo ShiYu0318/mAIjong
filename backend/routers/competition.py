@@ -87,6 +87,14 @@ def leaderboard_rows(db: Session, season: Season, kind: str = "agent") -> list[d
     return rows
 
 
+def _season(db: Session, season_id: int) -> Season:
+    # ids beyond the column's range cannot exist, and the database refuses to look them up
+    s = db.get(Season, season_id) if 0 < season_id < 2**31 else None
+    if s is None:
+        raise HTTPException(404, "season not found")
+    return s
+
+
 @router.get("/leaderboard")
 def leaderboard(db: SessionDep, season: str = "current",
                 kind: Literal["agent", "human"] = "agent") -> dict[str, Any]:
@@ -94,9 +102,7 @@ def leaderboard(db: SessionDep, season: str = "current",
     if season == "current":
         s = current_season(db)
         return {"season": season_out(s), "rows": leaderboard_rows(db, s, kind)}
-    past = db.get(Season, int(season))
-    if past is None:
-        raise HTTPException(404, "season not found")
+    past = _season(db, int(season) if season.isdecimal() else 0)
     key = "agents" if kind == "agent" else "humans"
     return {"season": season_out(past), "rows": (past.final_ranking or {}).get(key, [])}
 
@@ -142,10 +148,7 @@ def seasons(db: SessionDep) -> list[dict[str, Any]]:
 
 @router.get("/seasons/{season_id}")
 def season(season_id: int, db: SessionDep) -> dict[str, Any]:
-    s = db.get(Season, season_id)
-    if s is None:
-        raise HTTPException(404, "season not found")
-    return season_out(s)
+    return season_out(_season(db, season_id))
 
 
 def _require_admin(token: str | None) -> None:
