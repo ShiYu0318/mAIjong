@@ -21,11 +21,13 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: `pnpm exec next dev -p ${WEB_PORT}`,
+      // a production build: `next dev` compiles each page on its first visit, which made the
+      // first test to reach a page time out now and then
+      command: `pnpm exec next build --turbopack && pnpm exec next start -p ${WEB_PORT}`,
       url: `http://localhost:${WEB_PORT}`,
       env: { NEXT_PUBLIC_API_URL: `http://localhost:${API_PORT}`, NEXT_DIST_DIR: ".next-e2e" },
       reuseExistingServer: false,
-      timeout: 120_000,
+      timeout: 300_000,
     },
   ],
 });
