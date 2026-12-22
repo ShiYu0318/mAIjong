@@ -79,7 +79,7 @@ function Abs({ x, y, children, className = "" }: { x: number; y: number; childre
 
 type Clock = { left: number; frac: number; mine: boolean };
 
-/** Seconds left for every acting seat: the server deadline for us, and for everyone else
+/** Seconds left for every acting seat: our own deadline (kept on this device's clock) for us, and for everyone else
  * the room's time limit counted from the moment their turn started. */
 function useTurnClock(view: GameView, timeLimit: number | null): Record<number, Clock> {
   const deadline = useGame((s) => s.deadline);
@@ -104,7 +104,8 @@ function useTurnClock(view: GameView, timeLimit: number | null): Record<number, 
   const out: Record<number, Clock> = {};
   if (deadline !== null && view.acting.includes(me)) {
     if (total.current?.deadline !== deadline) {
-      total.current = { deadline, total: Math.max(1, deadline - Date.now() / 1000) };
+      // after a reload or a second request only part of the limit is left
+      total.current = { deadline, total: Math.max(1, timeLimit ?? 0, deadline - Date.now() / 1000) };
     }
     const left = Math.max(0, deadline - now);
     out[me] = { left: Math.ceil(left), frac: Math.min(1, left / total.current.total), mine: true };

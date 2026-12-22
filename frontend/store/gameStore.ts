@@ -63,6 +63,7 @@ interface GameState {
   seat: number | null;
   view: GameView | null;
   legal: Action[];
+  /** when our time runs out, in epoch seconds of this device's clock */
   deadline: number | null;
   waits: Waits;
   effects: TableEffect[];
@@ -117,6 +118,14 @@ function eventLine(ev: Record<string, unknown>, names: string[]): string | null 
     case "FLOWER_ROB": return translate("{who} 搶花 {tile}", { who, tile });
     default: return null;
   }
+}
+
+/** The deadline on this device's clock: counted from the seconds left, since the server's
+ * clock and ours can disagree. A repeated request keeps the running countdown. */
+function localDeadline(p: Record<string, unknown>, current: number | null): number | null {
+  if (typeof p.remaining !== "number") return (p.deadline as number | null) ?? null;
+  const at = Date.now() / 1000 + p.remaining;
+  return current !== null && Math.abs(current - at) < 1 ? current : at;
 }
 
 let effectSeq = 0;
@@ -234,7 +243,7 @@ export const useGame = create<GameState>((set, get) => ({
       }
       case "ACTION_REQUEST":
         if (p.player === get().seat) {
-          set({ legal: p.legal_actions as Action[], deadline: (p.deadline as number | null) ?? null,
+          set({ legal: p.legal_actions as Action[], deadline: localDeadline(p, get().deadline),
             waits: (p.waits as Waits | undefined) ?? {} });
         }
         break;
