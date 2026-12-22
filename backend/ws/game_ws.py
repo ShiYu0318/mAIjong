@@ -48,6 +48,13 @@ async def _relay_spectator(ws: WebSocket, manager: RoomManager, room_id: str,
             await relay
 
 
+async def _refuse(ws: WebSocket, code: int, reason: str | None = None) -> None:
+    """Close with a code the browser can read: closing before the handshake is accepted
+    reaches it as a plain network error, and the page would retry forever."""
+    await ws.accept()
+    await ws.close(code=code, reason=reason)
+
+
 @router.websocket("/ws/game/{room_id}")
 async def game_socket(ws: WebSocket, room_id: str, token: str | None = None,
                       batch: int = 0) -> None:
@@ -58,19 +65,19 @@ async def game_socket(ws: WebSocket, room_id: str, token: str | None = None,
         try:
             claims = decode_token(token, "ws")
         except TokenError:
-            await ws.close(code=4401)
+            await _refuse(ws, 4401)
             return
         if claims.get("room") != room_id:
-            await ws.close(code=4403)
+            await _refuse(ws, 4403)
             return
         seat = int(claims["seat"])
     if room is None:
         snap = await manager.store.load(room_id)
         if snap is None:
-            await ws.close(code=4404)
+            await _refuse(ws, 4404)
             return
         if seat is not None:  # seated play happens on the instance that owns the room
-            await ws.close(code=4409, reason=f"room is hosted by {snap.get('owner')}")
+            await _refuse(ws, 4409, f"room is hosted by {snap.get('owner')}")
             return
         await _relay_spectator(ws, manager, room_id, snap)
         return
