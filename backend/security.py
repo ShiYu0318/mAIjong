@@ -51,9 +51,11 @@ def outlived_upgrade(claims: dict[str, Any]) -> bool:
     return bool(claims.get("guest")) and age > get_settings().token_ttl_hours * 3600
 
 
-def create_ws_token(room_id: str, seat: int, user_id: str | None, name: str) -> str:
+def create_ws_token(room_id: str, seat: int, user_id: str | None, name: str, nonce: str) -> str:
+    """`nonce` ties the token to one stay in the seat: after leaving, it opens nothing."""
     return _encode(
-        {"sub": user_id or "", "kind": "ws", "room": room_id, "seat": seat, "name": name},
+        {"sub": user_id or "", "kind": "ws", "room": room_id, "seat": seat, "name": name,
+         "nonce": nonce},
         WS_TOKEN_TTL,
     )
 

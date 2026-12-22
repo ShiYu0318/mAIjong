@@ -147,7 +147,7 @@ def test_remote_spectator_relay_and_seat_redirect(client):
 
     from backend.security import create_ws_token
 
-    token = create_ws_token("far", 0, None, "x")
+    token = create_ws_token("far", 0, None, "x", "n")
     with pytest.raises(WebSocketDisconnect) as e, \
             client.websocket_connect(f"/ws/game/far?token={token}") as ws:
         ws.receive_json()

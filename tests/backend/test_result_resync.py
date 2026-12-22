@@ -43,7 +43,7 @@ def test_result_and_countdown_are_repeated_between_hands():
                            ).create("r", "PRIVATE", cfg, None)
         seat = room.join(None, "A")
         live = Sock()
-        await room.connect(seat, live)
+        await room.connect(seat, live, room.nonce(seat))
         room.seats[seat].taken_over = True  # let an AI play it: only the ending matters
         room.seats[seat].agent = room.seats[1].agent
         await room.start()
@@ -55,7 +55,7 @@ def test_result_and_countdown_are_repeated_between_hands():
         await asyncio.sleep(0.3)
         for who in (seat, None):  # the player reloads; a spectator arrives
             late = Sock()
-            await room.connect(who, late)
+            await room.connect(who, late, room.nonce(seat))
             assert late.last(end) == live.last(end)
             assert late.last("STATE_UPDATE")["hand_no"] == 1  # not the next hand's number
             assert late.last("HAND_SAVED") == {"game_id": saved[0]}
@@ -91,13 +91,13 @@ def test_a_live_hand_repeats_no_old_result():
                          next_hand_delay=0)
         room = RoomManager().create("r", "PRIVATE", cfg, None)
         seat = room.join(None, "A")
-        await room.connect(seat, Sock())
+        await room.connect(seat, Sock(), room.nonce(seat))
         await room.start()
         room.hand_end, room.status = ("ROUND_DRAW", {"game_id": "x"}), "ROUND_END"
         room._schedule_next_hand()
         await asyncio.sleep(0.1)
         late = Sock()
-        await room.connect(seat, late)
+        await room.connect(seat, late, room.nonce(seat))
         assert room.status == "IN_GAME"
         assert not {"ROUND_DRAW", "WIN_DECLARED", "NEXT_HAND_IN"} & set(late.kinds())
         await room.close()
@@ -130,7 +130,7 @@ def test_restart_between_two_hands_has_no_result_but_still_syncs():
         back = second.get("r")
         assert back is not None and back.status == "ROUND_END" and back.game is None
         late = Sock()
-        await back.connect(seat, late)
+        await back.connect(seat, late, back.nonce(seat))
         assert late.kinds()[-1] == "NEXT_HAND_IN" and 0 < late.last("NEXT_HAND_IN")["seconds"] <= 5
         await second.shutdown()
 
