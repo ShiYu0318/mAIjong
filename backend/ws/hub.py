@@ -141,6 +141,7 @@ class Room:
         self.hand_seed: int | None = None  # seed of the current hand (for recovery)
         self.hand_started_at: float | None = None  # wall clock, for games.result duration_s
         self.quick_ratings: list[float] = []  # ratings of people who joined a quick match
+        self.touched_at = time.time()  # last arrival, departure or end: idle rooms expire
         self._dirty = False
         self._writer_task: asyncio.Task[None] | None = None
         for i, lvl in enumerate(config.bot_levels):
@@ -179,6 +180,7 @@ class Room:
         else:
             raise ValueError("room full")
         self.seats[idx] = Seat(idx, user_id=user_id, name=name)
+        self.touched_at = time.time()
         self._persist()
         return idx
 
@@ -229,6 +231,7 @@ class Room:
 
     async def disconnect(self, seat: int | None, ws: Socket) -> None:
         async with self.lock:
+            self.touched_at = time.time()
             if seat is None:
                 with contextlib.suppress(ValueError):
                     self.spectators.remove(ws)
@@ -240,18 +243,26 @@ class Room:
                 st.sockets.remove(ws)
             if st.sockets or st.is_bot:
                 return
-            st.disconnected_at = time.time()
-            # the others can show how long until an AI plays this seat (none before the start)
-            grace = get_settings().grace_period_sec if self.status == "IN_GAME" else None
-            await self._broadcast("PLAYER_DISCONNECTED", {"seat": seat, "grace": grace})
-            if self.status == "IN_GAME":
-                self._spawn(self._takeover_after_grace(seat, st.disconnected_at))
+            await self._mark_away(st)
+
+    @property
+    def _playing(self) -> bool:
+        return self.status in ("IN_GAME", "ROUND_END")
+
+    async def _mark_away(self, st: Seat) -> None:
+        """Start the grace period of a seat nobody is connected to. The others can show how
+        long until an AI plays it (before the start there is no such limit)."""
+        st.disconnected_at = time.time()
+        grace = get_settings().grace_period_sec if self._playing else None
+        await self._broadcast("PLAYER_DISCONNECTED", {"seat": st.index, "grace": grace})
+        if self._playing:
+            self._spawn(self._takeover_after_grace(st.index, st.disconnected_at))
 
     async def _takeover_after_grace(self, seat: int, since: float) -> None:
         await asyncio.sleep(get_settings().grace_period_sec)
         async with self.lock:
             st = self.seats[seat]
-            if st is None or st.disconnected_at != since or self.status != "IN_GAME":
+            if st is None or st.disconnected_at != since or not self._playing:
                 return
             st.taken_over = True
             if st.agent is None:
@@ -286,6 +297,11 @@ class Room:
             "seats": [s.public() for s in self.seats if s],
             "dealer": self.match.dealer, "round_wind": self.match.round_wind,
         })
+        # someone who left while waiting, or took a seat but never connected, must not hold
+        # up the table; the grace period counts from the start, not from when they left
+        for st in self.seats:
+            if st is not None and not st.is_bot and not st.sockets:
+                await self._mark_away(st)
         await self._new_hand()
 
     async def _new_hand(self) -> None:
@@ -604,6 +620,7 @@ class Room:
         await self._broadcast("ROOM_STATE", self.public())
         if self.match.finished:
             self.status = "GAME_END"
+            self.touched_at = time.time()
             METRICS.match_finished()
             await self._broadcast("GAME_END", {
                 "final_scores": self.match.scores, "ranks": ranks(self.match.scores),
@@ -790,6 +807,14 @@ class Room:
             if callable(closer):
                 closer()
 
+    def expired(self, now: float) -> bool:
+        """Finished a while ago, or still waiting with nobody connected."""
+        cfg = get_settings()
+        if self.status == "GAME_END":
+            return now - self.touched_at > cfg.finished_room_ttl_sec
+        return (self.status == "WAITING" and not self._audience()
+                and now - self.touched_at > cfg.abandoned_room_ttl_sec)
+
     async def close(self) -> None:
         for t in list(self.tasks):
             t.cancel()
@@ -882,6 +907,33 @@ class RoomManager:
                 self.rooms.pop(snap.get("id", ""), None)
                 await self.store.delete(snap.get("id", ""))
         return restored
+
+    async def discard(self, room: Room) -> None:
+        """Forget a room here and in the store."""
+        self.rooms.pop(room.id, None)
+        if self.by_code.get(room.code) == room.id:
+            del self.by_code[room.code]
+        await room.close()
+        if (writer := room._writer_task) is not None:  # it must not save the room again
+            await asyncio.wait([writer])
+        await self.store.delete(room.id)
+
+    async def sweep(self, now: float | None = None) -> int:
+        """Drop finished and abandoned rooms so memory does not grow; returns the count."""
+        now = time.time() if now is None else now
+        old = [r for r in self.rooms.values() if r.expired(now)]
+        for room in old:
+            try:
+                await self.discard(room)
+            except Exception:  # e.g. Redis is down: its keys expire on their own
+                log.warning("cleaning up room %s failed", room.id, exc_info=True)
+        return len(old)
+
+    async def sweep_forever(self) -> None:
+        while True:
+            await asyncio.sleep(get_settings().room_sweep_interval_sec)
+            if n := await self.sweep():
+                log.info("removed %d finished or abandoned rooms", n)
 
     async def shutdown(self) -> None:
         for r in self.rooms.values():

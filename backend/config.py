@@ -42,6 +42,11 @@ class Settings:
     grace_period_sec: float = 30.0
     reconnect_window_sec: float = 300.0
     default_bot_level: int = 3
+    # memory cleanup: how long a finished table stays reachable (reloading the result), and
+    # how long a waiting one may sit with nobody connected
+    finished_room_ttl_sec: float = 600.0
+    abandoned_room_ttl_sec: float = 1800.0
+    room_sweep_interval_sec: float = 60.0
 
 
 @lru_cache(maxsize=1)
@@ -77,4 +82,13 @@ def get_settings() -> Settings:
             env.get("RECONNECT_WINDOW_SEC", defaults.reconnect_window_sec)
         ),
         default_bot_level=int(env.get("DEFAULT_BOT_LEVEL", defaults.default_bot_level)),
+        finished_room_ttl_sec=float(
+            env.get("FINISHED_ROOM_TTL_SEC", defaults.finished_room_ttl_sec)
+        ),
+        abandoned_room_ttl_sec=float(
+            env.get("ABANDONED_ROOM_TTL_SEC", defaults.abandoned_room_ttl_sec)
+        ),
+        room_sweep_interval_sec=float(
+            env.get("ROOM_SWEEP_INTERVAL_SEC", defaults.room_sweep_interval_sec)
+        ),
     )

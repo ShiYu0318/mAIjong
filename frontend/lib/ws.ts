@@ -9,7 +9,8 @@ export class GameSocket {
   private retries = 0;
   private ping: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private roomId: string, private token: string | null) {}
+  constructor(private roomId: string, private token: string | null,
+    private onRefused?: () => void) {}
 
   connect() {
     const store = useGame.getState();
@@ -38,6 +39,8 @@ export class GameSocket {
       if (this.ping) clearInterval(this.ping);
       useGame.getState().setSender(null);
       if (this.closed || e.code >= 4400) {
+        // the server refused this ticket (4401, 4403) or no longer has the table (4404)
+        if (!this.closed && [4401, 4403, 4404].includes(e.code)) this.onRefused?.();
         useGame.getState().setStatus("closed");
         return;
       }

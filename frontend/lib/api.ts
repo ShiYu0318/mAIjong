@@ -156,6 +156,14 @@ export function loadTicket(roomId: string): { seat: number; token: string } | nu
   }
 }
 
+export function clearTicket(roomId: string) {
+  try {
+    localStorage.removeItem(`maijong.ticket.${roomId}`);
+  } catch {
+    /* ignore */
+  }
+}
+
 export interface MeldInput {
   type: "CHI" | "PON" | "AN_KONG";
   tiles: number[];
