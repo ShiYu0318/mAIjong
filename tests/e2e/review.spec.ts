@@ -44,7 +44,7 @@ test("a new player's profile leads to a first game", async ({ page }) => {
 test("the profile lists a finished match and leads to the review of a hand", async ({ page }) => {
   const { games, seat } = await playMatch(page);
   await page.goto("/profile#history");
-  await expect(page.getByRole("region", { name: "戰績" })).toContainText(`/ ${games.length} 手`);
+  await expect(page.getByRole("region", { name: "戰績" })).toContainText(`/ ${games.length} 手`, { timeout: 30_000 });
   const history = page.locator("#history");
   await expect(history).toBeInViewport();
   await expect(history.locator("details")).toHaveCount(1);
@@ -52,8 +52,8 @@ test("the profile lists a finished match and leads to the review of a hand", asy
   await expect(history.getByRole("img", { name: /^第 [1-4] 名$/ })).toBeVisible();
 
   await history.getByRole("link", { name: /^檢討/ }).first().click();
-  await expect(page).toHaveURL(new RegExp(`/replay/${games[0]}#review$`));
-  await expect(page.getByRole("tab", { name: "檢討" })).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(new RegExp(`/replay/${games[0]}#review$`), { timeout: 30_000 });  // first compile
+  await expect(page.getByRole("tab", { name: "檢討" })).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
   await expect(page.getByLabel("視角")).toHaveValue(String(seat));
   await expect(page.locator("[data-accuracy]")).toHaveText(/^\d+%$/);
   await expect(page.getByLabel("顯示所有手牌")).not.toBeChecked();
