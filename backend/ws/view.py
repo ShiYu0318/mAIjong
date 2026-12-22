@@ -54,11 +54,20 @@ def masked_state(s: GameState, seat: int | None, reveal_all: bool = False) -> di
         "drawable": s.drawable(),
         "last_discard": list(s.last_discard) if s.last_discard else None,
         "last_draw": s.last_draw if seat == s.turn else None,
-        "acting": acting_players(s),
+        "acting": _acting(s, seat, reveal_all),
         "players": players,
         "you": seat,
         "result": s.result,
     }
+
+
+def _acting(s: GameState, seat: int | None, reveal_all: bool) -> list[int]:
+    """Who is to act. While a discard can be claimed, only whether *you* can: the others'
+    options would tell the table who is close to a set or a win."""
+    acting = acting_players(s)
+    if s.phase is Phase.DISCARD or reveal_all:
+        return acting
+    return [p for p in acting if p == seat]
 
 
 def legal_actions_payload(s: GameState, seat: int) -> list[dict[str, Any]]:
@@ -67,8 +76,8 @@ def legal_actions_payload(s: GameState, seat: int) -> list[dict[str, Any]]:
 
 def visible_event(ev: dict[str, Any], seat: int | None) -> dict[str, Any] | None:
     """Hide tile identities, including those encoded in action IDs."""
-    if ev.get("type") == "DEAL":
-        return None
+    if ev.get("type") == "DEAL" or (ev.get("type") == "PASS" and ev.get("player") != seat):
+        return None  # letting a tile go says you could have taken it
     concealed_kong = ev.get("type") == "KONG" and ev.get("kind") == "AN_KONG"
     if (seat is None or ev.get("player") != seat) and (ev.get("private") or concealed_kong):
         return {**ev, "tile": None, "action_id": None}

@@ -636,7 +636,8 @@ class Room:
                     "candidates": coach[:3], "who": who, "human": human,
                     "chosen": next((c for c in coach if c["tile"] == action.tile), None)}
             for s in self.seats:
-                if s is not None and not s.is_bot:
+                # a person's note names tiles from their hand: only they may read it
+                if s is not None and not s.is_bot and (not human or s.index == seat):
                     await self._send_seat(s.index, "TUTOR_NOTE", note)
         if decision is not None:
             self.decisions[seq] = decision
