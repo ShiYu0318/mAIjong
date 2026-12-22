@@ -502,3 +502,65 @@ test("the invite link can be copied without the clipboard API", async ({ page })
   await page.getByRole("button", { name: "複製邀請連結" }).click();
   await expect(page.getByLabel("邀請連結", { exact: true })).toHaveValue(page.url());
 });
+
+/** Opens a table against three AIs and starts it. The returned function adds messages of its
+ * own to what the server sends, for moments that are too rare to wait for. */
+async function openTable(page: Page): Promise<(type: string, payload: object) => void> {
+  let send: (m: string) => void = () => {};
+  await page.routeWebSocket(/\/ws\//, (ws) => {
+    ws.connectToServer().onMessage((m) => ws.send(m));
+    send = (m) => ws.send(m);
+  });
+  await page.goto("/");
+  await page.getByLabel("每次行動時限").selectOption("none");
+  await page.getByRole("button", { name: "開桌" }).click();
+  await page.waitForURL(/\/room\//);
+  await page.getByRole("button", { name: "開始", exact: true }).click();
+  return (type, payload) => send(JSON.stringify({ type, payload }));
+}
+
+/** Passes on calls until it is our turn to discard. */
+async function myTurn(page: Page) {
+  const hint = page.getByRole("button", { name: "提示", exact: true });
+  const pass = page.getByRole("button", { name: "過", exact: true });
+  await expect(async () => {
+    if (await pass.isVisible()) await pass.click({ timeout: 500 }).catch(() => {});
+    expect(await hint.isVisible()).toBe(true);
+  }).toPass({ timeout: 60_000, intervals: [150] });
+  return hint;
+}
+
+test("Enter presses the focused button, not the table behind it", async ({ page }) => {
+  await openTable(page);
+  const hint = await myTurn(page);
+  const log = page.locator("aside p");
+  const selected = page.locator("[data-hand-list] button[aria-pressed=true]");
+  const mine = log.filter({ hasText: /訪客\d+.* 打出/ });
+  const before = await mine.count();
+  await hint.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: "打牌提示" })).toBeVisible();
+  await expect(selected).toHaveCount(0);  // nothing was picked up on the table
+
+  // the tile list works on its own: Enter picks the focused tile, arrows move along, Enter discards
+  await page.locator("[data-hand-list] button:enabled").first().focus();
+  await page.keyboard.press("Enter");
+  await expect(selected).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await expect(selected).toBeFocused();
+  expect(await mine.count()).toBe(before);
+  await page.keyboard.press("Enter");
+  await expect(mine).toHaveCount(before + 1);
+});
+
+test("keys go on playing the table after a mouse click on a button", async ({ page }) => {
+  await openTable(page);
+  const hint = await myTurn(page);
+  const mine = page.locator("aside p").filter({ hasText: /訪客\d+.* 打出/ });
+  const before = await mine.count();
+  await hint.click();
+  await expect(page.getByRole("region", { name: "打牌提示" })).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(mine).toHaveCount(before + 1);
+});

@@ -34,21 +34,44 @@ function describeLegal(legal: Action[], phase: GameView["phase"]): string {
   return [...words].join(translate("、"));
 }
 
-const typing = (el: EventTarget | null) =>
+export const typing = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+
+const PRESSABLE = "button, a[href], summary, [role=button], [role=tab]";
+
+/** Focus sits on something Enter or Space already works on, so those keys belong to it. */
+export const pressable = (el: EventTarget | null) => el instanceof Element && el.closest(PRESSABLE) !== null;
+
+/** Buttons keep focus after a mouse click or tap; give it back so the page's own Enter and
+ * Space shortcuts go on working. Keyboard clicks (detail 0) and open dialogs keep theirs. */
+export function useReleasePointerFocus() {
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const el = document.activeElement;
+      if (e.detail > 0 && el instanceof HTMLElement && pressable(el) && !el.closest("dialog, [data-hand-list]")) el.blur();
+    };
+    window.addEventListener("click", onClick);
+    return () => window.removeEventListener("click", onClick);
+  }, []);
+}
 
 /**
  * Keyboard play for the table (SPEC P11-5):
  * ← → choose a tile, Enter / Space discard it, T discard and declare ready,
  * H win, P pon, K kong, C chi (repeat to cycle), X or Esc pass, ? hint.
+ * Enter and Space press the focused button or link instead, when there is one.
  */
 export function useTableKeys() {
   const chiIdx = useRef(0);
+  useReleasePointerFocus();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+      if ((e.key === "Enter" || e.key === " ") && pressable(e.target)) return;
       const st = useGame.getState();
       const { view, legal, selected, seat } = st;
+      // the result or a side sheet is in front: nothing may happen on the table behind it
+      if (st.win || st.drawn || st.gameEnd || document.querySelector("dialog[open]")) return;
       if (!view || legal.length === 0) return;
       const find = (type: Action["action_type"], tile?: number | null) =>
         legal.find((a) => a.action_type === type && (tile === undefined || a.tile === tile));
@@ -146,11 +169,18 @@ export function HandList() {
   const order = useMemo(() => (view ? handOrder(view, seat) : []), [view, seat]);
   // the store selects a tile kind; like the canvas, mark only its first copy in the hand
   const pressedIndex = selected === null ? -1 : order.indexOf(selected);
+  const root = useRef<HTMLElement>(null);
+  // the arrow keys move the selection; focus follows, so Enter presses the tile just chosen
+  useEffect(() => {
+    if (root.current?.contains(document.activeElement)) {
+      root.current.querySelector<HTMLElement>("button[aria-pressed=true]")?.focus();
+    }
+  }, [pressedIndex]);
   if (!view || seat === null) return null;
   const me = view.players[seat];
   const flowers = me?.flowers ?? [];
   return (
-    <section aria-label={t("你的手牌")}
+    <section ref={root} data-hand-list aria-label={t("你的手牌")}
       className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:top-2 focus-within:left-2 focus-within:z-30 focus-within:max-w-[90%] focus-within:rounded-md focus-within:bg-felt-deep focus-within:p-3 focus-within:shadow-lg">
       <p className="mb-2 text-sm text-mist">
         {t("鍵盤：← → 選牌、Enter 打出、T 打出並聽牌、H 胡、P 碰、K 槓、C 吃、X 過、? 提示")}
