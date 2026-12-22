@@ -353,18 +353,28 @@ class Room:
             elif kind == "ACTION":
                 await self._human_action(seat, payload)
             elif kind == "EXTEND_TIME":
-                st = self.seats[seat]
-                if st and not st.extension_used and self.deadline is not None:
-                    st.extension_used = True
-                    self.deadline += 15
-                    self._schedule_actors()
-                    await self._send_seat(seat, "ACTION_REQUEST", self._request(seat))
+                await self._extend_time(seat)
             elif kind == "READY":
                 await self._sync_one(seat, None)
             elif kind == "HINT_REQUEST":
                 await self._hint(seat)
             else:
                 await self._error(seat, "UNKNOWN_MESSAGE", f"unknown type {kind!r}")
+
+    async def _extend_time(self, seat: int) -> None:
+        """15 more seconds, once per match, for a player who has to act now."""
+        g, st = self.game, self.seats[seat]
+        if (g is None or st is None or st.bot_controlled or st.extension_used
+                or self.deadline is None or seat not in acting_players(g)):
+            return
+        st.extension_used = True
+        self.deadline += 15
+        # only the clock restarts: bots due to move keep the moves already scheduled
+        self._spawn(self._timeout(self.version, self.deadline))
+        for p in acting_players(g):  # several players may be answering on the same clock
+            other = self.seats[p]
+            if other is not None and not other.bot_controlled:
+                await self._send_seat(p, "ACTION_REQUEST", self._request(p))
 
     @property
     def ranked(self) -> bool:
@@ -488,6 +498,9 @@ class Room:
             "player": seat,
             "legal_actions": legal_actions_payload(self.game, seat),
             "deadline": self.deadline,
+            # what clients count down from: their clock may be off by minutes
+            "remaining": (None if self.deadline is None
+                          else max(0.0, round(self.deadline - time.time(), 2))),
             "waits": discard_waits(self.game, seat),
         }
 
