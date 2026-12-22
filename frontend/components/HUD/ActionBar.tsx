@@ -21,7 +21,7 @@ function WaitsPreview({ tile }: { tile: number }) {
   if (!waits?.length) return null;
   const total = waits.reduce((n, [, left]) => n + left, 0);
   return (
-    <div className="panel flex animate-pop-in items-center gap-2 px-3 py-2" aria-live="polite">
+    <div className="panel flex animate-pop-in items-center gap-2 px-3 py-2 short:py-1" aria-live="polite">
       <span className="text-sm font-black text-jade">{t("聽")}</span>
       {waits.map(([w, left]) => (
         <span key={w} className="flex flex-col items-center">
@@ -45,7 +45,7 @@ function SeenCount({ tile }: { tile: number }) {
     for (const m of p.melds) n += m.tiles.filter((x) => x === tile).length;
   }
   return (
-    <span className="panel flex animate-pop-in items-center gap-1.5 px-3 py-2 text-sm font-black">
+    <span className="panel flex animate-pop-in items-center gap-1.5 px-3 py-2 text-sm short:py-1 font-black">
       <TileImage id={tile} width={20} />
       {t("場上已見 {n} 張", { n })}
     </span>
@@ -73,6 +73,30 @@ export function ReadyWaits() {
   );
 }
 
+/** What to do now, or facts about the selected tile; the left counterpart of the action bar. */
+export function TileInfo() {
+  const legal = useGame((s) => s.legal);
+  const selected = useGame((s) => s.selected);
+  const discarding = useGame((s) => s.view?.phase === "DISCARD");
+  const t = useT();
+  if (!legal.length) return null;
+  if (selected !== null) {
+    return (
+      <div data-tile-info className="flex flex-wrap items-end gap-2 short:gap-1.5">
+        {discarding && <WaitsPreview tile={selected} />}
+        <SeenCount tile={selected} />
+      </div>
+    );
+  }
+  if (!discarding || legal.some((a) => a.action_type === "HU" || a.action_type === "KONG")) return null;
+  return (
+    <p data-play-help className="rounded-2xl bg-black/40 px-3 py-1.5 text-xs text-ivory-dim sm:text-sm">
+      {t("點一張牌選取，再點一次打出。")}
+      <span className="pointer-coarse:hidden">{t("鍵盤：← → 選牌、Enter 打出。")}</span>
+    </p>
+  );
+}
+
 export function ActionBar() {
   const legal = useGame((s) => s.legal);
   const selected = useGame((s) => s.selected);
@@ -96,14 +120,7 @@ export function ActionBar() {
   const lastTile = view.last_discard?.[1] ?? null;
 
   return (
-    <div className="flex flex-wrap items-end justify-end gap-2 sm:gap-3" role="group" aria-label={t("可執行的動作")}>
-      {selected !== null && <SeenCount tile={selected} />}
-      {selected !== null && discardPhase && <WaitsPreview tile={selected} />}
-      {discardPhase && selected === null && !hu && kongs.length === 0 && (
-        <p className="hidden rounded-full bg-black/40 px-4 py-2 text-sm text-ivory-dim sm:block">
-          {t("點一張牌選取，再點一次打出（鍵盤：← → 選牌、Enter 打出）。")}
-        </p>
-      )}
+    <div className="flex flex-wrap items-end justify-end gap-2 sm:gap-3 short:gap-2" role="group" aria-label={t("可執行的動作")}>
       <HintButton />
       {deadline !== null && (
         <GameButton variant="ghost" size="sm" onClick={() => send?.({ type: "EXTEND_TIME" })}>

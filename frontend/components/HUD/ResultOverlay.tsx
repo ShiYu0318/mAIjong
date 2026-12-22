@@ -11,7 +11,7 @@ import { WIN_EFFECTS } from "@/lib/cosmetics";
 import { splitLevel, taiName, useT } from "@/lib/i18n";
 import { sfx } from "@/lib/sfx";
 import { useAccount } from "@/store/accountStore";
-import { useGame } from "@/store/gameStore";
+import { type GameEnd, useGame } from "@/store/gameStore";
 import { Medal } from "@/components/Game/Medal";
 import { Check } from "lucide-react";
 import { ScenarioWrapUp } from "@/components/HUD/ScenarioPanel";
@@ -74,7 +74,8 @@ function RevealHand({ hand, winTile, melds }: {
   }, [shown, hand.length]);
   const winIdx = winTile === null ? -1 : hand.lastIndexOf(winTile);
   return (
-    <div className="mt-5 flex justify-center gap-[2px] overflow-x-auto pb-1">
+    // wraps rather than scrolls: a scroll box would cut off the ring around the winning tile
+    <div data-win-hand className="mt-5 flex flex-wrap justify-center gap-x-[2px] gap-y-2 short:mt-3">
       {hand.map((tile, i) => (
         <span key={i} className={i < shown ? "animate-flip-in" : ""}>
           <TileImage id={i < shown ? tile : null} width={30}
@@ -125,7 +126,7 @@ function Payments({ payments, taiByPayer, winner, names, mySeat }: {
             <tr key={seat} ref={(el) => { rows.current[seat] = el; }}
               className={`border-b border-white/10 ${seat === mySeat ? "font-black" : ""} ${seat === winner ? "bg-gold/10" : ""}`}>
               <td className="flex items-center gap-2 py-1.5"><Avatar name={names[seat] ?? ""} size={22} />{names[seat]}</td>
-              <td className="tabular py-1.5 text-mist">
+              <td className="tabular py-1.5 whitespace-nowrap text-mist">
                 {taiByPayer?.[String(seat)] !== undefined ? t("付 {n} 台", { n: taiByPayer[String(seat)] }) : ""}
               </td>
               <td className={`tabular py-1.5 pr-1 text-right text-lg font-black ${p > 0 ? "text-jade" : p < 0 ? "text-zhong" : "text-mist"}`}>
@@ -224,6 +225,27 @@ function NextHandBar() {
 // two grey swells for the exhaustive-draw band; animate-wave slides it one period (240px)
 const WAVE = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='80' viewBox='0 0 240 80'%3E%3Cpath d='M0 40 Q30 10 60 40 T120 40 T180 40 T240 40' fill='none' stroke='%23a3a9d6' stroke-width='10' stroke-linecap='round'/%3E%3Cpath d='M0 62 Q30 36 60 62 T120 62 T180 62 T240 62' fill='none' stroke='%23a3a9d6' stroke-opacity='0.5' stroke-width='6'/%3E%3C/svg%3E\")";
 
+function Standings({ end, names, mySeat }: { end: GameEnd; names: string[]; mySeat: number | null }) {
+  const t = useT();
+  return (
+    <>
+      <h3 className="text-center font-display text-3xl font-black short:text-xl">{t("最終名次")}</h3>
+      <ol className="mt-4 space-y-2 short:mt-2 short:space-y-1">
+        {[0, 1, 2, 3].sort((a, b) => end.ranks[a] - end.ranks[b]).map((seat, i) => (
+          <li key={seat} className={`flex animate-rise items-center justify-between gap-2 rounded-2xl px-4 py-2 sm:max-xl:px-3 sm:max-xl:text-sm short:py-1 ${
+            seat === mySeat ? "bg-gold/20 ring-1 ring-gold/60" : "bg-black/20"}`} style={{ animationDelay: `${i * 90}ms` }}>
+            <span className="flex min-w-0 items-center gap-3">
+              <Medal place={end.ranks[seat]} size={26} />
+              <span className="truncate">{t("第 {n} 名　{who}", { n: end.ranks[seat], who: names[seat] })}</span>
+            </span>
+            <span className="tabular font-black">{end.final_scores[seat]}</span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
 export function ResultOverlay({ names }: { names: string[] }) {
   const win = useGame((s) => s.win);
   const drawn = useGame((s) => s.drawn);
@@ -274,15 +296,25 @@ export function ResultOverlay({ names }: { names: string[] }) {
     + (stage >= 3 ? win?.dealer_tai ?? 0 : 0);
 
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-felt-deep/80 p-4 backdrop-blur-sm"
+    <div className="absolute inset-0 z-20 flex items-center justify-center bg-felt-deep/80 p-4 backdrop-blur-sm short:p-2"
       role="dialog" aria-modal="true" aria-label={t("本手結果")}>
       {win && huge && <div className="pointer-events-none fixed inset-0 z-30 animate-flash bg-white" aria-hidden="true" />}
-      <div className={`panel relative m-auto w-full max-w-2xl animate-pop-in overflow-hidden p-6 sm:p-8 ${
+      <div className={`panel relative flex max-h-full w-full animate-pop-in flex-col overflow-hidden ${gameEnd ? "max-w-5xl" : "max-w-2xl"} ${
         big && win ? "shadow-[0_0_60px_rgb(255_204_61/0.45)]" : ""}`}>
+        {/* the match is over: the standings come first, the last hand stays beside or below them */}
+        <div className={`min-h-0 flex-1 ${gameEnd && (win || drawn) ? "grid overflow-y-auto sm:grid-cols-2 sm:overflow-hidden" : "overflow-y-auto"}`}>
+        {gameEnd && (
+          <div className="min-h-0 p-5 sm:order-2 sm:overflow-y-auto sm:p-6 short:p-3">
+            {scenario ? <ScenarioWrapUp info={scenario} /> : <Standings end={gameEnd} names={names} mySeat={mySeat} />}
+          </div>
+        )}
+        {(win || drawn) && (
+        <div className="@container min-h-0 p-6 sm:overflow-y-auto sm:p-8 short:p-4" tabIndex={gameEnd ? 0 : undefined}
+          role={gameEnd ? "region" : undefined} aria-label={gameEnd ? t("最後一手") : undefined}>
         {win && (
           <>
             <div className="text-center">
-              <h2 className="inline-block animate-stamp font-display text-6xl font-black"
+              <h2 className="inline-block animate-stamp font-display text-6xl font-black short:text-4xl"
                 style={{ background: iWon ? "linear-gradient(180deg,#fff3b0,#ffcc3d 55%,#ff9f1c)" : "linear-gradient(180deg,#ffd0dc,#ff4d6a)",
                   WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent",
                   filter: "drop-shadow(0 5px 0 rgb(0 0 0 / 0.35))" }}>
@@ -298,8 +330,8 @@ export function ResultOverlay({ names }: { names: string[] }) {
             </div>
             {stage >= 1 && <RevealHand hand={win.hand ?? []} winTile={win.win_tile ?? null} melds={win.melds} />}
             {stage >= 2 && (
-              <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_auto]">
-                <ul className="grid grid-cols-2 gap-x-4 gap-y-1">
+              <div className="mt-5 grid grid-cols-[1fr_auto] gap-4 short:mt-3">
+                <ul className="grid content-start gap-x-4 @md:grid-cols-2 gap-y-1">
                   {items.slice(0, shownTai).map((it, i) => (
                     <li key={i} className="flex animate-pop-in justify-between rounded-lg bg-black/20 px-3 py-1">
                       <span>{taiName(it.id, it.name)}</span>
@@ -329,7 +361,7 @@ export function ResultOverlay({ names }: { names: string[] }) {
           <div className="relative text-center">
             <div className="pointer-events-none absolute inset-x-[-2rem] top-4 h-20 animate-wave opacity-35"
               style={{ backgroundImage: WAVE, backgroundRepeat: "repeat-x" }} aria-hidden="true" />
-            <h2 className="relative inline-block animate-stamp font-display text-6xl font-black text-mist">{t("海底流局")}</h2>
+            <h2 className="relative inline-block animate-stamp font-display text-6xl font-black text-mist short:text-4xl">{t("海底流局")}</h2>
             <p className="relative mt-2 text-mist">{t("沒有人胡牌，莊家連莊。")}</p>
             {drawInfo && (
               <ul className="relative mt-5 grid grid-cols-2 gap-2 text-left sm:grid-cols-4">
@@ -350,27 +382,15 @@ export function ResultOverlay({ names }: { names: string[] }) {
           </div>
         )}
         {(stage >= 3 || (drawn && !win)) && <Rewards />}
-        {gameEnd && scenario ? <ScenarioWrapUp info={scenario} /> : gameEnd ? (
-          <div className="mt-6">
-            <h3 className="text-center font-display text-3xl font-black">{t("最終名次")}</h3>
-            <ol className="mt-4 space-y-2">
-              {[0, 1, 2, 3].sort((a, b) => gameEnd.ranks[a] - gameEnd.ranks[b]).map((seat, i) => (
-                <li key={seat} className={`flex animate-rise items-center justify-between rounded-2xl px-4 py-2 ${
-                  seat === mySeat ? "bg-gold/20 ring-1 ring-gold/60" : "bg-black/20"}`} style={{ animationDelay: `${i * 90}ms` }}>
-                  <span className="flex items-center gap-3">
-                    <Medal place={gameEnd.ranks[seat]} size={26} />
-                    {t("第 {n} 名　{who}", { n: gameEnd.ranks[seat], who: names[seat] })}
-                  </span>
-                  <span className="tabular font-black">{gameEnd.final_scores[seat]}</span>
-                </li>
-              ))}
-            </ol>
-            <div className="mt-6 text-center">
-              <Link href="/" className="btn-game btn-primary px-8 py-3 text-lg">{t("回大廳")}</Link>
-            </div>
+        </div>
+        )}
+        </div>
+        {gameEnd ? !scenario && (
+          <div className="border-t border-white/10 p-4 text-center short:p-2">
+            <Link href="/" className="btn-game btn-primary px-8 py-3 text-lg short:py-1.5 short:text-base">{t("回大廳")}</Link>
           </div>
         ) : (
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 text-sm text-mist">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-6 py-4 text-sm text-mist sm:px-8 short:py-2">
             <NextHandBar />
             {gameId && replayReady && (
               <a href={`/replay/${gameId}`} target="_blank" rel="noreferrer" className="text-cyan underline">

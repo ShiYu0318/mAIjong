@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/Game/Avatar";
 import { TABLE_CLOTHS } from "@/lib/cosmetics";
 import { splitLevel, useT } from "@/lib/i18n";
-import type { GameView } from "@/lib/protocol";
+import type { GameView, PlayerView } from "@/lib/protocol";
 import { sfx } from "@/lib/sfx";
 import { type TableLayout, relSeat, seatCorner, seatStamp, tableLayout } from "@/lib/tableLayout";
 import { windName } from "@/lib/tiles";
@@ -31,7 +31,7 @@ export function useTableLayout(): [(el: HTMLElement | null) => void, TableLayout
 export function TableFelt({ g }: { g: TableLayout }) {
   const cloth = useAccount((s) => s.profile?.equipped.table) ?? "emerald";
   const [a, b] = TABLE_CLOTHS[cloth] ?? TABLE_CLOTHS.emerald;
-  const pad = 14;
+  const pad = g.rim;
   return (
     <div data-table-felt aria-hidden="true" className="pointer-events-none absolute rounded-[28px]"
       style={{
@@ -122,6 +122,56 @@ function useTurnClock(view: GameView, timeLimit: number | null): Record<number, 
 
 const ringColor = (c: Clock | undefined) => (c && c.left <= 5 ? "#ff4d6a" : "#38d0ff");
 
+function SeatPanel({ g, rel, name, player: p, dealer, acting, clock }: {
+  g: TableLayout; rel: number; name: string; player: PlayerView; dealer: boolean; acting: boolean; clock?: Clock;
+}) {
+  const t = useT();
+  const { base, level } = splitLevel(name);
+  const tag = `shrink-0 rounded-md px-1 font-black ${g.compact ? "text-[10px]" : "text-xs"}`;
+  const badges = (
+    <>
+      <span className={`${tag} bg-ivory/90 text-ink`}>{windName(p.seat_wind)}</span>
+      {dealer && <span className={`${tag} bg-zhong`}>{t("莊")}</span>}
+      {p.declared_ting && <span className={`${tag} bg-pink`}>{t("聽")}</span>}
+    </>
+  );
+  const seconds = clock && !clock.mine && (
+    <span className={`tabular ml-auto text-xs font-black ${clock.left <= 5 ? "text-zhong" : "text-cyan"}`}>{clock.left}</span>
+  );
+  const score = (
+    <span className={`tabular text-xs font-black ${p.score > 0 ? "text-jade" : p.score < 0 ? "text-zhong" : "text-mist"}`}>
+      {p.score > 0 ? `+${p.score}` : p.score}
+    </span>
+  );
+  return (
+    <div data-seat-panel={rel} aria-label={name} style={{ width: g.panelW, height: g.panelH }}
+      className={`flex items-center overflow-hidden rounded-xl transition-colors duration-300 ${
+        g.compact ? "gap-1 pr-2 pl-0.5" : "gap-2 px-2"} ${acting ? "bg-black/65 ring-1 ring-gold" : "bg-black/40"}`}>
+      <Avatar name={name} size={g.compact ? 16 : 34} active={acting && !clock} progress={clock?.frac} ringColor={ringColor(clock)} />
+      {g.panelLine ? (
+        <>
+          {badges}
+          <span className="min-w-0 flex-1 truncate text-[11px] font-bold">{base}</span>
+          {seconds}
+          {score}
+        </>
+      ) : (
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="flex items-center gap-1">{badges}{g.compact && score}{seconds}</div>
+          <div className="flex min-w-0 items-center gap-1">
+            {/* a bot's name is short and must stay whole; a long level tag gives way */}
+            <span className={`font-bold ${g.compact ? "text-[11px]" : "text-sm"} ${level && !g.compact ? "shrink-0" : "truncate"}`}>{base}</span>
+            {level && !g.compact && (
+              <span className="min-w-0 truncate rounded bg-white/15 px-1 text-[10px] font-bold text-ivory-dim">{level}</span>
+            )}
+          </div>
+          {!g.compact && <div className="text-xs">{score}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Seat panels, the centre compass and call stamps, drawn over the canvas. */
 export function TableHud({ g, view, names, timeLimit = null }: {
   g: TableLayout; view: GameView; names: string[]; timeLimit?: number | null;
@@ -136,39 +186,10 @@ export function TableHud({ g, view, names, timeLimit = null }: {
         const rel = relSeat(p.seat, me);
         const pos = seatCorner(rel, g);
         const acting = view.acting.includes(p.seat) && view.phase !== "ENDED";
-        const clock = acting ? clocks[p.seat] : undefined;
-        const name = names[p.seat] ?? `#${p.seat + 1}`;
         return (
           <Abs key={p.seat} x={pos.x} y={pos.y}>
-            <div data-seat-panel={rel} aria-label={name} className={`flex items-center gap-2 rounded-xl px-2 py-1.5 transition-colors duration-300 ${
-              acting ? "bg-black/65 ring-1 ring-gold" : "bg-black/40"}`} style={{ width: g.compact ? 120 : 168, height: g.compact ? 32 : 60 }}>
-              <Avatar name={name} size={g.compact ? 22 : 34} active={acting && !clock} progress={clock?.frac} ringColor={ringColor(clock)} />
-              <div className="min-w-0 flex-1 leading-tight">
-                <div className="flex items-center gap-1">
-                  <span className="rounded-md bg-ivory/90 px-1 text-xs font-black text-ink">{windName(p.seat_wind)}</span>
-                  {g.compact && <span className="min-w-0 truncate text-[10px] font-bold">{splitLevel(name).base}</span>}
-                  {view.dealer === p.seat && <span className="rounded-md bg-zhong px-1 text-xs font-black">{t("莊")}</span>}
-                  {p.declared_ting && <span className="rounded-md bg-pink px-1 text-xs font-black">{t("聽")}</span>}
-                  {clock && !clock.mine && (
-                    <span className={`tabular ml-auto text-xs font-black ${clock.left <= 5 ? "text-zhong" : "text-cyan"}`}>{clock.left}</span>
-                  )}
-                </div>
-                <div className={`flex min-w-0 items-center gap-1 ${g.compact ? "hidden" : ""}`}>
-                  {/* a bot's name is short and must stay whole; a long level tag gives way */}
-                  <span className={`text-sm font-bold ${splitLevel(name).level ? "shrink-0" : "truncate"}`}>
-                    {splitLevel(name).base}
-                  </span>
-                  {splitLevel(name).level && (
-                    <span className="min-w-0 truncate rounded bg-white/15 px-1 text-[10px] font-bold text-ivory-dim">
-                      {splitLevel(name).level}
-                    </span>
-                  )}
-                </div>
-                <div className={`tabular text-xs font-black ${p.score > 0 ? "text-jade" : p.score < 0 ? "text-zhong" : "text-mist"}`}>
-                  {p.score > 0 ? `+${p.score}` : p.score}
-                </div>
-              </div>
-            </div>
+            <SeatPanel g={g} rel={rel} name={names[p.seat] ?? `#${p.seat + 1}`} player={p}
+              dealer={view.dealer === p.seat} acting={acting} clock={acting ? clocks[p.seat] : undefined} />
           </Abs>
         );
       })}
@@ -201,17 +222,27 @@ function Compass({ g, view, clocks }: {
     if (clock?.mine && left !== null && left <= 5 && left > 0 && lastTick.current !== left) sfx.tick();
     lastTick.current = left;
   }, [left, clock?.mine]);
+  // a small compass has room for one number: the count of tiles left moves onto the felt
+  const small = size < 88;
+  const inset = small ? 3 : 6;
   const sides = [
-    { rel: 0, style: { bottom: 6, left: "50%", transform: "translateX(-50%)" } },
-    { rel: 1, style: { right: 6, top: "50%", transform: "translateY(-50%) rotate(-90deg)" } },
-    { rel: 2, style: { top: 6, left: "50%", transform: "translateX(-50%) rotate(180deg)" } },
-    { rel: 3, style: { left: 6, top: "50%", transform: "translateY(-50%) rotate(90deg)" } },
+    { rel: 0, style: { bottom: inset, left: "50%", transform: "translateX(-50%)" } },
+    { rel: 1, style: { right: inset, top: "50%", transform: "translateY(-50%) rotate(-90deg)" } },
+    { rel: 2, style: { top: inset, left: "50%", transform: "translateX(-50%) rotate(180deg)" } },
+    { rel: 3, style: { left: inset, top: "50%", transform: "translateY(-50%) rotate(90deg)" } },
   ];
   // ring stays inside the four wind letters on the compass edge
-  const rr = size * (g.compact ? 0.22 : 0.27);
+  const rr = size * (small ? 0.24 : 0.27);
   const ring = 2 * Math.PI * rr;
-  const small = Math.max(10, size * 0.085);
+  const tilesLeft = t("餘 {n} 張", { n: view.drawable });
   return (
+    <>
+    {small && (left !== null || size < 60) && (
+      // our own side of the felt is empty past the discards: the hand lies below the table
+      <Abs x={g.cx} y={g.cy + g.L / 2 - 12}>
+        <span data-tiles-left className="tabular rounded-full bg-black/35 px-2 text-[10px] whitespace-nowrap text-ivory-dim">{tilesLeft}</span>
+      </Abs>
+    )}
     <Abs x={g.cx} y={g.cy}>
       <div className="relative rounded-[22%] border border-white/15 shadow-[0_10px_30px_rgb(0_0_0/0.45)]"
         style={{ width: size, height: size, background: "radial-gradient(circle at 50% 35%, #2d3573, #141838)" }}>
@@ -222,7 +253,7 @@ function Compass({ g, view, clocks }: {
           return (
             <span key={rel} className={`absolute font-display leading-none font-black transition ${on ? "text-gold drop-shadow-[0_0_8px_rgb(255_204_61/0.9)]" : "text-ivory/45"} ${
               view.dealer === seat ? "rounded-md px-0.5 ring-2 ring-zhong/80" : ""}`}
-              style={{ ...style, fontSize: size * (g.compact ? 0.13 : 0.17) }} title={view.dealer === seat ? t("莊") : undefined}>
+              style={{ ...style, fontSize: size * (small ? 0.14 : 0.17) }} title={view.dealer === seat ? t("莊") : undefined}>
               {windName(p.seat_wind)}
             </span>
           );
@@ -236,20 +267,25 @@ function Compass({ g, view, clocks }: {
                   strokeWidth={4} strokeLinecap="round" strokeDasharray={`${ring * clock.frac} ${ring}`}
                   className="transition-[stroke-dasharray] duration-300 ease-linear" />
               </svg>
-              <span className={`tabular font-display leading-none font-black ${left <= 5 ? "text-zhong" : "text-ivory"}`}
+              <span data-seconds className={`tabular font-display leading-none font-black ${left <= 5 ? "text-zhong" : "text-ivory"}`}
                 style={{ fontSize: size * 0.21 }} aria-label={t("剩餘 {n} 秒", { n: left })}>{left}</span>
-              <span className="tabular mt-0.5 text-mist" style={{ fontSize: Math.max(9, size * 0.075) }}>
-                {t("餘 {n} 張", { n: view.drawable })}
-              </span>
+              {!small && (
+                <span data-tiles-left className="tabular mt-0.5 text-mist" style={{ fontSize: size * 0.085 }}>{tilesLeft}</span>
+              )}
             </>
           ) : (
             <>
-              <span className="font-display font-black text-ivory" style={{ fontSize: size * 0.2 }}>{view.drawable}</span>
-              <span className="text-mist" style={{ fontSize: small }}>{t("剩餘張數")}</span>
+              <span className="font-display leading-none font-black text-ivory" style={{ fontSize: size * (small ? 0.26 : 0.2) }}>{view.drawable}</span>
+              {size >= 60 && (
+                <span className="mt-0.5 leading-none text-mist" style={{ fontSize: small ? 9 : size * 0.085 }}>
+                  {small ? t("剩餘") : t("剩餘張數")}
+                </span>
+              )}
             </>
           )}
         </div>
       </div>
     </Abs>
+    </>
   );
 }

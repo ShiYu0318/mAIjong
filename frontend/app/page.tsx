@@ -93,7 +93,7 @@ export default function Lobby() {
           <p className="mt-4 max-w-lg text-lg text-ivory-dim">
             {t("台灣十六張麻將。和 AI 對手同桌練功，或開一桌邀朋友來打。")}
           </p>
-          <div className="mt-6 flex max-w-full gap-[2px] overflow-x-auto pb-2" aria-label={t("平胡牌型範例")}>
+          <div className="mt-3 flex max-w-full gap-[2px] overflow-x-auto pt-3 pb-2" aria-label={t("平胡牌型範例")}>
             {SAMPLE_HAND.map((tile, i) => (
               <TileImage key={i} id={tile} width={34} className={`shrink-0 ${i === 16 ? "ml-2 -translate-y-2" : ""}`} />
             ))}
