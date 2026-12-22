@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ActionBar, ReadyWaits } from "@/components/HUD/ActionBar";
+import { ActionBar, ReadyWaits, TileInfo } from "@/components/HUD/ActionBar";
 import { AwayNotice } from "@/components/HUD/AwayNotice";
 import { CoachNote } from "@/components/HUD/CoachNote";
 import { ScenarioBanner, ScenarioFeedback } from "@/components/HUD/ScenarioPanel";
@@ -22,6 +22,7 @@ import type { RoomInfo } from "@/lib/protocol";
 import { LocaleToggle } from "@/components/I18n/LocaleToggle";
 import { localName, translate, useT } from "@/lib/i18n";
 import { windName } from "@/lib/tiles";
+import { besideMyPanel } from "@/lib/tableLayout";
 import { GameSocket } from "@/lib/ws";
 import { useGame } from "@/store/gameStore";
 
@@ -144,7 +145,7 @@ export default function RoomPage() {
         <p className="max-w-xs text-mist">{t("將手機轉成橫向，完整查看四家牌面與手牌。")}</p>
         <Link href="/" className="mt-4 text-gold underline">{t("回大廳")}</Link>
       </div>
-      <header className="flex items-center gap-3 border-b border-white/10 bg-black/25 px-3 py-2 text-sm whitespace-nowrap backdrop-blur sm:gap-4 sm:px-4">
+      <header className="flex items-center gap-3 border-b border-white/10 bg-black/25 px-3 py-2 text-sm whitespace-nowrap backdrop-blur short:py-0.5 sm:gap-4 sm:px-4">
         <Link href="/" className="font-display text-xl font-black text-gold">{t("麥醬")}</Link>
         <span className="text-mist"><span className="hidden sm:inline">{t("房間")} </span><span className="tabular text-ivory">{room.code}</span></span>
         {view && (
@@ -165,18 +166,20 @@ export default function RoomPage() {
           )}
           <HandList />
           <TableAnnouncer />
-          <div className="absolute right-4 left-4 z-10 flex items-end justify-between gap-3"
-            style={{ bottom: (layout?.handBlock ?? 98) + 22 }}>
-            <ReadyWaits />
-            <div className="table-actions ml-auto"><ActionBar /></div>
-          </div>
+          {/* two strips beside our own panel, so neither help text nor buttons cover it */}
+          {layout && (
+            <div className="pointer-events-none absolute inset-x-3 z-10 flex items-end justify-between"
+              style={{ bottom: layout.handBlock + layout.handH * 0.28 + 4, ["--strip" as string]: `${besideMyPanel(layout)}px` }}>
+              <div className="flex w-(--strip) flex-col items-start gap-2 [&>*]:pointer-events-auto"><CoachNote /><ReadyWaits /><TileInfo /></div>
+              <div className="flex w-(--strip) flex-col items-end [&>*]:pointer-events-auto"><div className="table-actions"><ActionBar /></div></div>
+            </div>
+          )}
           {error && (
             <p role="alert" className="absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded-md bg-zhong/90 px-3 py-1.5 text-sm">
               {error}
             </p>
           )}
           <HintPanel />
-          <CoachNote />
           <AwayNotice names={names} />
           {room.scenario && <ScenarioBanner info={room.scenario} />}
           {room.scenario && <ScenarioFeedback info={room.scenario} />}

@@ -16,7 +16,7 @@ export function CoachNote() {
     ? coachNoteEn(note.candidates, note.chosen, localName(note.who ?? "", "en"), note.human ?? false) : note.text;
   return (
     <section aria-label={t("教練解說")} aria-live="polite"
-      className="absolute bottom-[118px] left-3 z-10 w-96 max-w-[calc(100%-1.5rem)] rounded-xl border border-jade/60 bg-felt-deep/95 p-3 text-sm">
+      className="w-96 max-w-full rounded-xl border border-jade/60 bg-felt-deep/95 p-3 text-sm">
       <p className="leading-relaxed"><span className="font-display text-jade">{t("教練　")}</span>{text}</p>
       <button onClick={() => setOpen(!open)} className="mt-1 text-xs text-mist underline">
         {open ? t("收起") : t("為什麼？")}

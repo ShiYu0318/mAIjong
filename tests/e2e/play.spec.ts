@@ -564,3 +564,61 @@ test("keys go on playing the table after a mouse click on a button", async ({ pa
   await page.keyboard.press("Enter");
   await expect(mine).toHaveCount(before + 1);
 });
+
+for (const [width, height] of [[1440, 900], [1280, 720], [1024, 768], [844, 390], [667, 375]]) {
+  test(`nothing covers the player panels at ${width}x${height}, and the match end fits`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const inject = await openTable(page);
+    await myTurn(page);
+    const overlaps = () => page.evaluate(() => {
+      const box = (el: Element) => el.getBoundingClientRect();
+      const hit = (a: DOMRect, b: DOMRect) =>
+        a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+      const table = box(document.querySelector("[data-table-felt]")!.parentElement!);
+      const panels = [...document.querySelectorAll("[data-seat-panel]")];
+      const over = [...document.querySelectorAll(".table-actions button, [data-play-help], [data-tile-info] > *")];
+      const seconds = document.querySelector("[data-seconds]");
+      const left = document.querySelector("[data-tiles-left]");
+      return {
+        cut: panels.filter((p) => box(p).top < table.top || box(p).left < table.left || box(p).right > table.right).length,
+        covered: panels.flatMap((p) => over.filter((o) => hit(box(p), box(o))).map((o) => o.textContent)),
+        digits: seconds && left ? hit(box(seconds), box(left)) : null,
+      };
+    });
+    await expect(page.locator("[data-play-help]").or(page.getByRole("button", { name: /^(自摸|槓)/ })).first()).toBeVisible();
+    expect(await overlaps()).toMatchObject({ cut: 0, covered: [] });
+
+    // every button at once, on the clock, with a ready hand after the discard
+    const tiles = [...Array(34).keys()];
+    inject("ACTION_REQUEST", {
+      player: 0, deadline: Date.now() / 1000 + 25, waits: Object.fromEntries(tiles.map((t) => [t, [[2, 3], [5, 1], [8, 4]]])),
+      legal_actions: [...tiles.flatMap((tile) => [{ action_type: "DISCARD", tile }, { action_type: "TING", tile }]),
+        { action_type: "KONG", tile: 3 }, { action_type: "HU", tile: null }],
+    });
+    await expect(page.locator("[data-seconds]")).toBeVisible();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("[data-tile-info]")).toBeVisible();
+    await page.waitForTimeout(500);  // the buttons pop in
+    expect(await overlaps()).toEqual({ cut: 0, covered: [], digits: false });
+
+    inject("WIN_DECLARED", {
+      kind: "HU", winner: 1, loser: 2, self_draw: false, win_tile: 13, flower_win: null, dealer_tai: 1,
+      hand: [9, 10, 11, 12, 13, 14, 15, 16, 17, 9, 10, 11, 13, 13], melds: [{ tiles: [1, 2, 3], type: "CHI" }], flowers: [],
+      tai_breakdown: [{ id: "T24", name: "清一色", tai: 8 }, { id: "T05", name: "門清", tai: 1 }],
+      tai_by_payer: { 2: 10 }, payments: [0, 600, -600, 0],
+    });
+    inject("GAME_END", { final_scores: [0, 600, -600, 0], ranks: [2, 1, 4, 2] });
+    await expect(page.getByText(/第 4 名/)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("link", { name: "回大廳" }).last()).toBeInViewport({ ratio: 1 });
+    // the hand that decided it can still be read: its last line scrolls into view
+    await page.getByText("付 10 台").scrollIntoViewIfNeeded({ timeout: 10_000 });
+    await expect(page.getByText("付 10 台")).toBeInViewport();
+  });
+}
+
+test("the raised tile of the lobby hand is not cut off", async ({ page }) => {
+  await page.goto("/");
+  const gap = await page.getByLabel("平胡牌型範例").evaluate((row) =>
+    row.lastElementChild!.getBoundingClientRect().top - row.getBoundingClientRect().top);
+  expect(gap).toBeGreaterThanOrEqual(0);
+});
