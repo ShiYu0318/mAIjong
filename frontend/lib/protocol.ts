@@ -92,6 +92,8 @@ export interface RoomInfo {
   scenario?: ScenarioInfo | null;
   /** seconds until bots fill a waiting quick match; null otherwise */
   fill_in?: number | null;
+  /** people watching without a seat */
+  spectators?: number;
   config: {
     time_limit: number | null;
     rounds: number;

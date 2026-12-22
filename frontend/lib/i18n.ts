@@ -356,6 +356,18 @@ const EN: Record<string, string> = {
   "入座": "Take a seat",
   "無法加入": "Couldn't join",
   "回大廳": "Back to lobby",
+  // watching a table
+  "觀戰": "Watch",
+  "觀戰中": "Watching",
+  "從 {who} 的座位看": "from {who}'s seat",
+  "換個座位看": "Next seat",
+  "{n} 人觀戰": "{n} watching",
+  "你正在觀戰，開打後會直接看到牌桌。": "You're watching. The table appears here once play starts.",
+  "等待開局…": "Waiting for the start…",
+  "這一桌已經打完了。": "This match is over.",
+  "請朋友按「再來一場」後，把新的房間碼給你。": "Ask your friend to press “Play again” and send you the new room code.",
+  "這一桌已經開打，不能入座，但可以在旁邊看。": "This table is already playing. You can't take a seat, but you can watch.",
+  "去看新的一桌": "See the new table",
   // after the match: rematch
   "連不上伺服器，請稍後再試。": "Can't reach the server. Try again in a moment.",
   "再來一場": "Play again",

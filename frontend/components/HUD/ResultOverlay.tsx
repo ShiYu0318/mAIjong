@@ -263,7 +263,7 @@ export function ResultOverlay({ names }: { names: string[] }) {
 
   const items = useMemo(() => win?.tai_breakdown ?? [], [win]);
   const total = items.reduce((n, it) => n + it.tai, 0) + (win?.dealer_tai ?? 0);
-  const iWon = win !== null && win.winner === mySeat;
+  const iWon = win !== null && (win.winner === mySeat || mySeat === null);  // spectators cheer for the winner
 
   // staged reveal: stamp → hand turns over → tai lines one by one → payments and rewards
   useEffect(() => {
@@ -381,7 +381,7 @@ export function ResultOverlay({ names }: { names: string[] }) {
             )}
           </div>
         )}
-        {(stage >= 3 || (drawn && !win)) && <Rewards />}
+        {mySeat !== null && (stage >= 3 || (drawn && !win)) && <Rewards />}
         </div>
         )}
         </div>
