@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Annotation, ApiError, apiUrl, authToken, games, type GameSummary, type ReplayFrame } from "@/lib/api";
 import { actionLabel, describeAction } from "@/lib/actions";
 import { localName, taiName, useT } from "@/lib/i18n";
+import { pressable, typing, useReleasePointerFocus } from "@/components/HUD/TableAccess";
 import { MissingState } from "@/components/Game/MissingState";
 import { windName } from "@/lib/tiles";
 
@@ -40,12 +41,13 @@ export default function ReplayPage() {
   const last = frames ? frames.length - 1 : 0;
   const step = useCallback((d: number) => setI((x) => Math.max(0, Math.min(last, x + d))), [last]);
 
+  useReleasePointerFocus();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === "INPUT") return;
+      if (typing(e.target)) return;
       if (e.key === "ArrowRight") step(1);
       if (e.key === "ArrowLeft") step(-1);
-      if (e.key === " ") { e.preventDefault(); setPlaying((p) => !p); }
+      if (e.key === " " && !pressable(e.target)) { e.preventDefault(); setPlaying((p) => !p); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
