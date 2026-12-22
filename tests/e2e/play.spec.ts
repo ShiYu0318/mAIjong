@@ -446,3 +446,14 @@ test("a result does not cover the next hand when its start was missed", async ({
   await expect(result).toBeHidden({ timeout: 20_000 });
   await expect(page.locator("header").first()).toContainText("第 2 手");
 });
+
+test("a device clock that is off does not change the seconds left", async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = Date.now.bind(Date);
+    Date.now = () => real() + 20_000;  // 20 seconds fast
+  });
+  await sitAt(page, { bot_levels: [null, 3, 3, 3], bot_delay: 0, time_limit: 30 });
+  await expect(page.getByRole("button", { name: "延長 15 秒" })).toBeVisible({ timeout: 30_000 });
+  const clock = page.getByLabel(/剩餘 \d+ 秒/);
+  expect(Number((await clock.getAttribute("aria-label"))!.match(/\d+/)![0])).toBeGreaterThan(20);
+});
