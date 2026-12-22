@@ -187,6 +187,8 @@ export interface QuizPosition {
   hand: number[];
   last_draw: number | null;
   melds: { type: string; tiles: number[] }[];
+  /** by seat, your own included; an opponent's concealed kong has null tiles */
+  opponent_melds: { type: string; tiles: (number | null)[] }[][];
   flowers: number[];
   discards: number[][];
   declared: boolean[];

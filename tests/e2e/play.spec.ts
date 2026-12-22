@@ -347,9 +347,42 @@ test("a token the server refuses starts a new guest and says so", async ({ page 
 test("a token older than a day is renewed", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("Lv.1").first()).toBeVisible();
+  const stored = () => page.evaluate((k) => localStorage.getItem(k), TOKEN);
+  const old = await stored();
+  await page.waitForTimeout(1100);  // tokens issued within the same second are identical
   await page.clock.setFixedTime(Date.now() + 25 * 3600 * 1000);
-  const refreshed = page.waitForResponse((r) => r.url().endsWith("/auth/refresh") && r.request().method() === "POST");
   await page.reload();
-  const { token } = await (await refreshed).json();
-  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), TOKEN)).toBe(token);
+  await expect.poll(stored).not.toBe(old);
+  const name = (token: string | null) => JSON.parse(atob(token!.split(".")[1])).sub;
+  expect(name(await stored())).toBe(name(old));  // still the same account
 });
+
+const QUIZ = {
+  seat: 1, hand: [1, 2, 3, 9, 10, 13, 13, 19, 20, 27, 31], last_draw: 13,
+  melds: [{ type: "AN_KONG", tiles: [5, 5, 5, 5] }, { type: "PON", tiles: [33, 33, 33] }],
+  opponent_melds: [
+    [{ type: "CHI", tiles: [14, 15, 16] }, { type: "AN_KONG", tiles: [null, null, null, null] }],
+    [{ type: "AN_KONG", tiles: [5, 5, 5, 5] }, { type: "PON", tiles: [33, 33, 33] }],
+    [], [{ type: "MING_KONG", tiles: [30, 30, 30, 30] }],
+  ],
+  flowers: [35, 39], discards: [[27, 28, 8, 26, 0, 18, 9, 17, 22, 21, 11], [29, 30, 8, 0], [31, 32, 26, 25, 12], [18, 0, 28]],
+  declared: [true, false, false, false], seat_wind: 1, round_wind: 0, drawable: 41,
+};
+
+for (const width of [390, 1280]) {
+  test(`the quiz shows all melds, flowers and the fresh draw apart at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.route("**/tutor/quiz?*", (r) => r.fulfill({
+      json: { quiz_token: "t", position: QUIZ }, headers: { "access-control-allow-origin": "*" } }));
+    await page.goto("/tutor/quiz");
+    await expect(page.getByRole("group", { name: "副露：6條、7條、8條" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "副露：暗槓" })).toBeVisible();
+    await expect(page.getByRole("group", { name: /^副露：/ })).toHaveCount(5);
+    await expect(page.getByAltText("夏", { exact: true })).toBeVisible();
+    const drawn = page.getByRole("button", { name: "打出剛摸到的 5條" });
+    await expect(page.getByRole("button", { name: /^打出/ }).last()).toHaveAccessibleName("打出剛摸到的 5條");
+    await expect(drawn).toHaveCSS("margin-left", "16px");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+}
