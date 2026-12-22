@@ -8,6 +8,7 @@ from engine import tiles
 from engine.actions import ActionType
 from engine.game import GameState, Phase, acting_players, get_legal_actions
 from engine.hand import MeldType
+from engine.match import MatchState
 from engine.shanten import shanten_after_discards
 from engine.ting import is_tenpai, waiting_tiles
 
@@ -162,3 +163,22 @@ def draw_summary(s: GameState) -> dict[str, Any]:
         "tenpai": [is_tenpai(tiles.to_counts(s.hands[p]), len(s.melds[p])) for p in range(4)],
         "declared": list(s.declared_ting),
     }
+
+
+def match_history(m: MatchState) -> list[dict[str, Any]]:
+    """How every finished hand of the match went, for the score sheet: only what the result
+    screen already showed to everyone, without the hands themselves."""
+    out = []
+    for h in m.history:
+        r = h["result"]
+        won = r["kind"] == "HU"
+        items = [{"id": i["id"], "tai": i["tai"]} for i in r["tai_breakdown"]] if won else []
+        out.append({
+            "dealer": h["dealer"], "streak": h["streak"], "round_wind": h["round_wind"],
+            "winner": r["winner"] if won else None, "loser": r.get("loser"),
+            "self_draw": bool(r.get("self_draw")), "flower_win": bool(r.get("flower_win")),
+            # as on the result screen: the hand plus the dealer's share
+            "tai": sum(i["tai"] for i in items) + (r["dealer_tai"] if won else 0),
+            "items": items, "payments": r["payments"],
+        })
+    return out
