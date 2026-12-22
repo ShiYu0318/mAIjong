@@ -10,7 +10,7 @@ import { CoachNote } from "@/components/HUD/CoachNote";
 import { ScenarioBanner, ScenarioFeedback } from "@/components/HUD/ScenarioPanel";
 import { HintPanel } from "@/components/HUD/HintPanel";
 import { ResultOverlay } from "@/components/HUD/ResultOverlay";
-import { SidePanel } from "@/components/HUD/SidePanel";
+import { SidePanel, SideSheet } from "@/components/HUD/SidePanel";
 import { HandList, TableAnnouncer, useTableKeys } from "@/components/HUD/TableAccess";
 import { TableFelt, TableHud, useTableLayout } from "@/components/Board/TableOverlay";
 import { SoundToggle } from "@/components/Game/SoundToggle";
@@ -155,7 +155,7 @@ export default function RoomPage() {
           </span>
         )}
         {STATUS_TEXT[status] && <span className="text-zhong">{t(STATUS_TEXT[status])}</span>}
-        <div className="ml-auto flex items-center gap-3"><SoundToggle /><LocaleToggle /></div>
+        <div className="ml-auto flex items-center gap-3"><SideSheet names={names} /><SoundToggle /><LocaleToggle /></div>
       </header>
       <div className="flex min-h-0 flex-1">
         <section ref={tableRef} className="relative min-w-0 flex-1 overflow-hidden">
