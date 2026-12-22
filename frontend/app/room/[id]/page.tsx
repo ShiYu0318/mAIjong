@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Eye } from "lucide-react";
 import { ActionBar, ReadyWaits, TileInfo } from "@/components/HUD/ActionBar";
 import { AwayNotice } from "@/components/HUD/AwayNotice";
 import { CoachNote } from "@/components/HUD/CoachNote";
@@ -16,6 +17,7 @@ import { TableTools } from "@/components/HUD/TableTools";
 import { HandList, TableAnnouncer, useTableKeys } from "@/components/HUD/TableAccess";
 import { TableFelt, TableHud, useTableLayout } from "@/components/Board/TableOverlay";
 import { GameButton } from "@/components/Game/GameButton";
+import { SeatSwitch, SpectatorBanner, SpectatorCount } from "@/components/HUD/Spectator";
 import { WaitingRoom } from "@/components/HUD/WaitingRoom";
 import { ApiError, clearTicket, loadTicket, rooms, saveTicket } from "@/lib/api";
 import { MissingState } from "@/components/Game/MissingState";
@@ -46,6 +48,8 @@ function RoomView({ id }: { id: string }) {
   const [ticket, setTicket] = useState<{ seat: number; token: string } | null | undefined>(undefined);
   const router = useRouter();
   const leaving = useRef(false);
+  /** without a ticket: looking on from outside instead of at the invite page */
+  const [watching, setWatching] = useState(false);
   const [name, setName] = useState("");
   const [joinError, setJoinError] = useState<string | null>(null);
   /** the table an invite link points at, looked up before offering a seat */
@@ -65,21 +69,25 @@ function RoomView({ id }: { id: string }) {
   }, [id]);
 
   useEffect(() => {
-    if (ticket !== null) return;
+    if (ticket !== null || watching) return;
     rooms.get(id).then(setInvite).catch(() => setInvite("missing"));
-  }, [id, ticket]);
+  }, [id, ticket, watching]);
 
   useEffect(() => {
-    if (!ticket) return;
+    if (!ticket && !watching) return;
     useGame.getState().reset();
-    const sock = new GameSocket(id, ticket.token, () => {
+    const sock = new GameSocket(id, ticket?.token ?? null, () => {
       if (leaving.current) return;  // our own goodbye; we are on the way to the lobby
-      clearTicket(id);  // fall back to the invite page, which says what became of the table
+      // fall back to the invite page, which says what became of the table
+      setInvite(null);
+      setWatching(false);
+      if (!ticket) return;
+      clearTicket(id);
       setTicket(null);
     });
     sock.connect();
     return () => sock.close();
-  }, [id, ticket]);
+  }, [id, ticket, watching]);
 
   const leave = async () => {
     if (!ticket) return;
@@ -96,16 +104,25 @@ function RoomView({ id }: { id: string }) {
 
   if (ticket === undefined) return null;
 
-  if (ticket === null) {
+  if (ticket === null && !watching) {
     if (invite === null) return null;
+    const watch = invite !== "missing" && invite.type !== "PRACTICE" && (
+      <GameButton size="lg" onClick={() => setWatching(true)}>
+        <Eye size={20} strokeWidth={2.6} aria-hidden="true" />{t("觀戰")}
+      </GameButton>
+    );
     if (invite === "missing") {
       return <MissingState title={t("找不到這個房間。")} message={t("這一桌可能已經結束，或連結打錯了。")} linkLabel={t("回大廳")} />;
     }
+    if (invite.status === "GAME_END") {
+      return <MissingState title={t("這一桌已經打完了。")} message={t("請朋友按「再來一場」後，把新的房間碼給你。")} linkLabel={t("回大廳")} />;
+    }
     if (invite.status !== "WAITING") {
-      return <MissingState title={t("牌局已經開始了。")} message={t("這一桌已經開打，無法再入座。")} linkLabel={t("回大廳")} />;
+      return <MissingState title={t("牌局已經開始了。")} linkLabel={t("回大廳")} action={watch}
+        message={watch ? t("這一桌已經開打，不能入座，但可以在旁邊看。") : t("這一桌已經開打，無法再入座。")} />;
     }
     if (!invite.seats.some((x) => x === null)) {
-      return <MissingState title={t("這桌已經坐滿了。")} message={t("請朋友開一桌留空位給你，或回大廳快速配對。")} linkLabel={t("回大廳")} />;
+      return <MissingState title={t("這桌已經坐滿了。")} message={t("請朋友開一桌留空位給你，或回大廳快速配對。")} linkLabel={t("回大廳")} action={watch} />;
     }
     return (
       <main className="mx-auto max-w-md px-5 py-16">
@@ -161,6 +178,7 @@ function RoomView({ id }: { id: string }) {
           </span>
         )}
         {STATUS_TEXT[status] && <span className="min-w-0 truncate text-zhong">{t(STATUS_TEXT[status])}</span>}
+        <SpectatorCount />
         <TableTools names={names} />
       </header>
       <div className="flex min-h-0 flex-1">
@@ -177,8 +195,10 @@ function RoomView({ id }: { id: string }) {
           {layout && (
             <div className="pointer-events-none absolute inset-x-3 z-10 flex items-end justify-between"
               style={{ bottom: layout.handBlock + layout.handH * 0.28 + 4, ["--strip" as string]: `${besideMyPanel(layout)}px` }}>
-              <div className="flex w-(--strip) flex-col items-start gap-2 [&>*]:pointer-events-auto"><CoachNote /><ReadyWaits /><TileInfo /></div>
-              <div className="flex w-(--strip) flex-col items-end [&>*]:pointer-events-auto"><div className="table-actions"><ActionBar /></div></div>
+              <div className="flex w-(--strip) flex-col items-start gap-2 [&>*]:pointer-events-auto">
+                {watching ? <SpectatorBanner names={names} /> : <><CoachNote /><ReadyWaits /><TileInfo /></>}
+              </div>
+              <div className="flex w-(--strip) flex-col items-end [&>*]:pointer-events-auto">{watching ? <SeatSwitch /> : <div className="table-actions"><ActionBar /></div>}</div>
             </div>
           )}
           {error && (
@@ -186,7 +206,7 @@ function RoomView({ id }: { id: string }) {
               {error}
             </p>
           )}
-          <HintPanel />
+          {!watching && <HintPanel />}
           <AwayNotice names={names} />
           {room.scenario && <ScenarioBanner info={room.scenario} />}
           {room.scenario && <ScenarioFeedback info={room.scenario} />}

@@ -89,7 +89,7 @@ type Clock = { left: number; frac: number; mine: boolean };
  * the room's time limit counted from the moment their turn started. */
 function useTurnClock(view: GameView, timeLimit: number | null): Record<number, Clock> {
   const deadline = useGame((s) => s.deadline);
-  const me = view.you ?? -1;
+  const me = useGame((s) => s.seat) ?? -1;  // view.you may be the seat a spectator looks from
   const [now, setNow] = useState(() => Date.now() / 1000);
   const starts = useRef(new Map<number, number>());
   const total = useRef<{ deadline: number; total: number } | null>(null);

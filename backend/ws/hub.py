@@ -264,6 +264,7 @@ class Room:
             "host_id": self.host_id,
             "seats": [s.public() if s else None for s in self.seats],
             "scenario": self.scenario_info,
+            "spectators": len(self.spectators),
             # seconds until bots fill a waiting quick match (relative: clocks differ)
             "fill_in": (max(0.0, round(self.fill_at - time.time(), 1))
                         if self.fill_at is not None and self.status == "WAITING" else None),
@@ -286,11 +287,23 @@ class Room:
         st = self.seats[seat]
         return st is not None and ws in st.sockets
 
+    @property
+    def watchable(self) -> bool:
+        """Practice is one person's exercise, not a table to look at."""
+        return self.kind != "PRACTICE" and self.scenario is None
+
+    async def _spectators_changed(self) -> None:
+        await self._broadcast("SPECTATORS", {"count": len(self.spectators)})
+
     async def connect(self, seat: int | None, ws: Socket, nonce: str = "") -> bool:
-        """Attach a socket to a seat (or as a spectator); False if the seat is not theirs."""
+        """Attach a socket to a seat (or as a spectator); False if the seat is not theirs or
+        the table cannot be watched."""
         async with self.lock:
             if seat is None:
+                if not self.watchable:
+                    return False
                 self.spectators.append(ws)
+                await self._spectators_changed()
             else:
                 st = self._holder(seat, nonce)
                 if st is None:
@@ -317,8 +330,9 @@ class Room:
         async with self.lock:
             self.touched_at = time.time()
             if seat is None:
-                with contextlib.suppress(ValueError):
+                if ws in self.spectators:
                     self.spectators.remove(ws)
+                    await self._spectators_changed()
                 return
             st = self.seats[seat]
             if st is None or ws not in st.sockets:  # they left; the seat may be someone else's

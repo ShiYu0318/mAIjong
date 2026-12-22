@@ -15,6 +15,7 @@ export function SidePanel({ names, initialTab = "log", onChatSeen }: {
   const log = useGame((s) => s.log);
   const chat = useGame((s) => s.chat);
   const sendChat = useGame((s) => s.sendChat);
+  const watching = useGame((s) => s.seat === null);
   const t = useT();
   const [tab, setTab] = useState<Tab>(initialTab);
   const [text, setText] = useState("");
@@ -44,7 +45,7 @@ export function SidePanel({ names, initialTab = "log", onChatSeen }: {
           ))}
         <div ref={endRef} />
       </div>
-      {tab === "chat" && (
+      {tab === "chat" && !watching && (
         <form className="flex gap-2 border-t border-felt-line p-2" onSubmit={(e) => {
           e.preventDefault();
           sendChat(text);

@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Crown, LogOut } from "lucide-react";
 import { PlayerBar } from "@/components/Account/PlayerBar";
 import { Avatar } from "@/components/Game/Avatar";
 import { GameButton } from "@/components/Game/GameButton";
+import { SpectatorCount } from "@/components/HUD/Spectator";
 import { rooms } from "@/lib/api";
 import { localName, useT } from "@/lib/i18n";
 import type { RoomInfo } from "@/lib/protocol";
@@ -74,8 +76,8 @@ export function WaitingRoom({ room, seat, onLeave }: {
   const quick = room.type === "QUICK";
   const taiList = taiRulesSummary(room.config.tai_rules);
   // a table without a host account can be started by anyone sitting at it
-  const canStart = quick || room.host_id === null
-    || (seat !== null && room.seats[seat]?.user_id === room.host_id);
+  const canStart = seat !== null
+    && (quick || room.host_id === null || room.seats[seat]?.user_id === room.host_id);
   // a fresh deadline each time the server reports how long is left (no clock comparison)
   const fillAt = useMemo(() => (room.fill_in != null ? Date.now() + room.fill_in * 1000 : null), [room]);
   const [now, setNow] = useState(() => Date.now());
@@ -89,13 +91,17 @@ export function WaitingRoom({ room, seat, onLeave }: {
     <main className="mx-auto max-w-3xl px-4 pt-4 pb-12 sm:px-8">
       <header className="flex justify-end"><PlayerBar compact /></header>
       <section className="panel mt-8 animate-pop-in p-6 sm:p-8">
-        <h1 className="font-display text-5xl font-black">{quick ? t("配對中…") : t("等待開局")}</h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="font-display text-5xl font-black">{quick ? t("配對中…") : t("等待開局")}</h1>
+          <SpectatorCount />
+        </div>
         <p className="mt-2 text-mist">
           {quick
             ? left !== null && left > 0
               ? t("正在找實力相近的玩家；{n} 秒後由 AI 補滿空位。", { n: left })
               : t("沒有等到其他玩家，AI 正在入座。")
-            : canStart ? t("把房間碼給朋友，或直接開始，空位會由 AI 補上。")
+            : seat === null ? t("你正在觀戰，開打後會直接看到牌桌。")
+              : canStart ? t("把房間碼給朋友，或直接開始，空位會由 AI 補上。")
               : t("把房間碼給朋友；房主開始後，空位會由 AI 補上。")}
         </p>
         {quick && left !== null && (
@@ -154,10 +160,14 @@ export function WaitingRoom({ room, seat, onLeave }: {
           </GameButton>
         ) : (
           <p role="status" className="mt-8 rounded-2xl bg-black/20 px-4 py-4 text-center text-lg font-black text-ivory-dim">
-            {t("等待房主開始…")}
+            {seat === null ? t("等待開局…") : t("等待房主開始…")}
           </p>
         )}
-        {seat !== null && (
+        {seat === null ? (
+          <p className="mt-4 text-center">
+            <Link href="/" className="font-bold text-ivory-dim underline-offset-4 hover:text-ivory hover:underline">{t("回大廳")}</Link>
+          </p>
+        ) : (
           <div className="mt-4 text-center">
             <GameButton variant="ghost" size="sm" className="inline-flex items-center gap-1.5" onClick={leave}
               disabled={busy !== null}>

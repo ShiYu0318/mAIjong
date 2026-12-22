@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Action, GameView, RoomInfo, ScenarioResult, ServerMessage, WinPayload } from "@/lib/protocol";
 import { localName, translate } from "@/lib/i18n";
 import { sfx } from "@/lib/sfx";
+import { seatView } from "@/lib/spectate";
 import { type ProgressEvent, useAccount } from "@/store/accountStore";
 import { tileName } from "@/lib/tiles";
 
@@ -71,7 +72,10 @@ type Status = "idle" | "connecting" | "open" | "reconnecting" | "closed";
 interface GameState {
   status: Status;
   room: RoomInfo | null;
+  /** ours; null while watching */
   seat: number | null;
+  /** watching: whose side of the table is at the bottom */
+  watchSeat: number;
   view: GameView | null;
   legal: Action[];
   /** when our time runs out, in epoch seconds of this device's clock */
@@ -110,6 +114,7 @@ interface GameState {
   requestHint: () => void;
   closeHint: () => void;
   dismissResult: () => void;
+  watchFrom: (seat: number) => void;
   reset: () => void;
 }
 
@@ -162,6 +167,7 @@ const initial = {
   status: "idle" as Status,
   room: null,
   seat: null,
+  watchSeat: 0,
   view: null,
   legal: [],
   deadline: null,
@@ -193,6 +199,10 @@ export const useGame = create<GameState>((set, get) => ({
   reset: () => set({ ...initial }),
   select: (selected) => set({ selected }),
   dismissResult: () => set({ win: null, drawn: false, drawInfo: null }),
+  watchFrom: (watchSeat) => {
+    const view = get().view;
+    set({ watchSeat, view: view && seatView(view, watchSeat) });
+  },
   act: (a) => {
     get().sender?.({ type: "ACTION", payload: a });
     set({ legal: [], deadline: null, waits: {}, selected: null, hint: null });
@@ -222,6 +232,11 @@ export const useGame = create<GameState>((set, get) => ({
       case "ROOM_STATE":
         set({ room: p as unknown as RoomInfo });
         break;
+      case "SPECTATORS": {
+        const room = get().room;
+        if (room) set({ room: { ...room, spectators: p.count as number } });
+        break;
+      }
       case "GAME_START":
       case "NEXT_ROUND": {
         const room = get().room;
@@ -236,7 +251,8 @@ export const useGame = create<GameState>((set, get) => ({
         set({ selected: null });
         break;
       case "STATE_UPDATE": {
-        const view = p as unknown as GameView;
+        const sent = p as unknown as GameView;
+        const view = sent.you === null ? seatView(sent, get().watchSeat) : sent;
         const room = get().room;
         if (room && room.status === "WAITING") set({ room: { ...room, status: "IN_GAME" } });
         const mine = get().seat;

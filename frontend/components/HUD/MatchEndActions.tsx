@@ -66,14 +66,17 @@ export function MatchEndActions({ names }: { names: string[] }) {
       )}
       {error && <p role="alert" className="mb-3 text-sm font-bold text-zhong short:mb-1.5">{error}</p>}
       <div className="flex flex-wrap items-center justify-center gap-3">
-        {next && !missed && (
-          <GameButton size="lg" className={COMPACT} onClick={play} disabled={busy}>
+        {missed && (
+          <Link href={`/room/${vote!.room_id}`} className={`btn-game btn-primary px-6 py-3 text-lg ${COMPACT}`}>{t("去看新的一桌")}</Link>
+        )}
+        {next && !missed && (          <GameButton size="lg" className={COMPACT} onClick={play} disabled={busy}>
             <RotateCcw size={20} strokeWidth={2.6} aria-hidden="true" />{busy ? t("準備中…") : next.label}
           </GameButton>
         )}
-        <Link href="/" className={next && !missed
+        <Link href="/" className={next
           ? "rounded-xl px-4 py-2.5 font-bold text-ivory-dim underline-offset-4 hover:text-ivory hover:underline short:py-1.5"
           : `btn-game btn-primary px-8 py-3 text-lg ${COMPACT}`}>{t("回大廳")}</Link>
+        {seat !== null && <Link href="/profile#history" className="text-cyan underline">{t("檢討這場")}</Link>}
       </div>
     </div>
   );

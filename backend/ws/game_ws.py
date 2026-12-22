@@ -80,12 +80,16 @@ async def game_socket(ws: WebSocket, room_id: str, token: str | None = None,
         if seat is not None:  # seated play happens on the instance that owns the room
             await _refuse(ws, 4409, f"room is hosted by {snap.get('owner')}")
             return
+        if snap.get("kind") == "PRACTICE":  # as Room.watchable
+            await _refuse(ws, 4403)
+            return
         await _relay_spectator(ws, manager, room_id, snap)
         return
     await ws.accept()
     METRICS.ws_connected()
     sock: Any = BatchingSocket(ws) if batch else ws
-    if not await room.connect(seat, sock, nonce):  # the holder of this token left the seat
+    # refused: the holder of this token left the seat, or the table cannot be watched
+    if not await room.connect(seat, sock, nonce):
         METRICS.ws_disconnected()
         await ws.close(code=4403)
         return
