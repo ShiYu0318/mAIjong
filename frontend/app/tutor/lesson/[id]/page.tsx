@@ -42,6 +42,10 @@ export default function LessonPage() {
         </section>
       ))}
 
+      {lesson.id === "tai" && (
+        <Link href="/tutor/tai" className="btn-game btn-primary mt-8 px-5 py-2.5">{t("看完整台數表")}</Link>
+      )}
+
       <section className="mt-12 border-t border-felt-line pt-8">
         <h2 className="font-display text-2xl font-black">{t("課後小測驗")}</h2>
         {lesson.quiz.map((q, qi) => (
