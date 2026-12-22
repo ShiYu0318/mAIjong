@@ -30,6 +30,7 @@ class Settings:
     cors_origin_regex: str | None = None
     debug: bool = False
     token_ttl_hours: int = 24 * 7
+    guest_token_ttl_hours: int = 24 * 365  # guests have no password to sign in again with
     replay_dir: Path = DATA_DIR / "replays"
     s3_endpoint: str | None = None
     s3_public_endpoint: str | None = None
@@ -60,6 +61,9 @@ def get_settings() -> Settings:
         cors_origins=_csv(env["CORS_ORIGINS"]) if "CORS_ORIGINS" in env else defaults.cors_origins,
         debug=env.get("DEBUG", "").lower() in ("1", "true", "yes"),
         token_ttl_hours=int(env.get("TOKEN_TTL_HOURS", defaults.token_ttl_hours)),
+        guest_token_ttl_hours=int(
+            env.get("GUEST_TOKEN_TTL_HOURS", defaults.guest_token_ttl_hours)
+        ),
         replay_dir=Path(env.get("REPLAY_DIR", str(defaults.replay_dir))),
         s3_endpoint=env.get("S3_ENDPOINT") or None,
         s3_public_endpoint=env.get("S3_PUBLIC_ENDPOINT") or None,

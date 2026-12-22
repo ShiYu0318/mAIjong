@@ -30,9 +30,20 @@ def _encode(claims: dict[str, Any], ttl: timedelta) -> str:
     return jwt.encode(payload, get_settings().secret_key, algorithm=ALGORITHM)
 
 
-def create_access_token(user_id: str) -> str:
-    ttl = timedelta(hours=get_settings().token_ttl_hours)
-    return _encode({"sub": user_id, "kind": "access"}, ttl)
+def create_access_token(user_id: str, guest: bool = False) -> str:
+    """The token is a guest's only key to the account, so it lasts much longer."""
+    s = get_settings()
+    if guest:
+        return _encode({"sub": user_id, "kind": "access", "guest": True},
+                       timedelta(hours=s.guest_token_ttl_hours))
+    return _encode({"sub": user_id, "kind": "access"}, timedelta(hours=s.token_ttl_hours))
+
+
+def outlived_upgrade(claims: dict[str, Any]) -> bool:
+    """A long-lived guest token still around after the account got a password: from then on
+    it only counts for as long as a registered player's token would."""
+    age = datetime.now(UTC).timestamp() - float(claims["iat"])
+    return bool(claims.get("guest")) and age > get_settings().token_ttl_hours * 3600
 
 
 def create_ws_token(room_id: str, seat: int, user_id: str | None, name: str) -> str:
