@@ -139,7 +139,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     interval = float(os.environ.get("ARENA_INTERVAL", "0"))
     in_process = interval > 0 and not os.environ.get("CELERY_BROKER_URL")
     arena = asyncio.create_task(_arena_loop(interval)) if in_process else None
+    sweeper = asyncio.create_task(app.state.rooms.sweep_forever())
     yield
+    sweeper.cancel()
     if arena is not None:
         arena.cancel()
     await app.state.rooms.shutdown()

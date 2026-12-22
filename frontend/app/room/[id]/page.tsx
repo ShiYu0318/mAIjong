@@ -16,7 +16,7 @@ import { TableFelt, TableHud, useTableLayout } from "@/components/Board/TableOve
 import { SoundToggle } from "@/components/Game/SoundToggle";
 import { GameButton } from "@/components/Game/GameButton";
 import { WaitingRoom } from "@/components/HUD/WaitingRoom";
-import { ApiError, loadTicket, rooms, saveTicket } from "@/lib/api";
+import { ApiError, clearTicket, loadTicket, rooms, saveTicket } from "@/lib/api";
 import { MissingState } from "@/components/Game/MissingState";
 import type { RoomInfo } from "@/lib/protocol";
 import { LocaleToggle } from "@/components/I18n/LocaleToggle";
@@ -70,7 +70,10 @@ export default function RoomPage() {
   useEffect(() => {
     if (!ticket) return;
     useGame.getState().reset();
-    const sock = new GameSocket(id, ticket.token);
+    const sock = new GameSocket(id, ticket.token, () => {
+      clearTicket(id);  // fall back to the invite page, which says what became of the table
+      setTicket(null);
+    });
     sock.connect();
     return () => sock.close();
   }, [id, ticket]);
