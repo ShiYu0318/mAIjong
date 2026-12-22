@@ -34,6 +34,31 @@ async function playMatch(page: Page): Promise<Played> {
   return { games: await ended, seat: seat.seat };
 }
 
+test("a new player's profile leads to a first game", async ({ page }) => {
+  await page.goto("/profile");
+  await expect(page.getByRole("heading", { name: "還沒有牌局紀錄" })).toBeVisible();
+  await page.getByRole("link", { name: "去打一場" }).click();
+  await expect(page.getByRole("button", { name: "開桌" })).toBeVisible();
+});
+
+test("the profile lists a finished match and leads to the review of a hand", async ({ page }) => {
+  const { games, seat } = await playMatch(page);
+  await page.goto("/profile#history");
+  await expect(page.getByRole("region", { name: "戰績" })).toContainText(`/ ${games.length} 手`);
+  const history = page.locator("#history");
+  await expect(history).toBeInViewport();
+  await expect(history.locator("details")).toHaveCount(1);
+  await expect(history.getByRole("link", { name: /^錄影/ })).toHaveCount(games.length);
+  await expect(history.getByRole("img", { name: /^第 [1-4] 名$/ })).toBeVisible();
+
+  await history.getByRole("link", { name: /^檢討/ }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/replay/${games[0]}#review$`));
+  await expect(page.getByRole("tab", { name: "檢討" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByLabel("視角")).toHaveValue(String(seat));
+  await expect(page.locator("[data-accuracy]")).toHaveText(/^\d+%$/);
+  await expect(page.getByLabel("顯示所有手牌")).not.toBeChecked();
+});
+
 for (const [width, height] of [[1440, 900], [390, 844], [844, 390]]) {
   test(`the review jumps to a questionable move at ${width}x${height}`, async ({ page }) => {
     const { games, seat } = await playMatch(page);
@@ -69,13 +94,13 @@ for (const [width, height] of [[1440, 900], [390, 844], [844, 390]]) {
   });
 }
 
-test("review reads in English", async ({ page }) => {
+test("profile and review read in English", async ({ page }) => {
   const { games } = await playMatch(page);
   await page.evaluate(() => localStorage.setItem("maijong.locale", "en"));
-  for (const path of games.slice(0, 3).map((g) => `/replay/${g}#review`)) {
+  for (const path of ["/profile", ...games.slice(0, 3).map((g) => `/replay/${g}#review`)]) {
     await page.goto("about:blank");
     await page.goto(path);
-    await expect(page.locator("[data-accuracy]")).toBeVisible();
+    await expect(page.locator(path === "/profile" ? "#history" : "[data-accuracy]")).toBeVisible();
     const list = page.locator("#replay-details details summary");
     if (await list.count()) {
       await list.click();

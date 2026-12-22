@@ -388,6 +388,7 @@ export function ResultOverlay({ names }: { names: string[] }) {
         {gameEnd ? !scenario && (
           <div className="border-t border-white/10 p-4 text-center short:p-2">
             <Link href="/" className="btn-game btn-primary px-8 py-3 text-lg short:py-1.5 short:text-base">{t("回大廳")}</Link>
+            {mySeat !== null && <Link href="/profile#history" className="ml-5 text-cyan underline">{t("檢討這場")}</Link>}
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-6 py-4 text-sm text-mist sm:px-8 short:py-2">
