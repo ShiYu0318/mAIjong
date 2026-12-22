@@ -632,8 +632,9 @@ const EN: Record<string, string> = {
   "聽牌中": "Ready",
   // actions
   "可執行的動作": "Available actions",
-  "點一張牌選取，再點一次打出（鍵盤：← → 選牌、Enter 打出）。":
-    "Tap a tile to select it, tap again to discard (keyboard: ← → to choose, Enter to discard).",
+  "點一張牌選取，再點一次打出。": "Tap a tile to select it, tap again to discard.",
+  "鍵盤：← → 選牌、Enter 打出。": " Keyboard: ← → to choose, Enter to discard.",
+  "剩餘": "left",
   "吃": "Chow",
   "碰": "Pung",
   "槓": "Kong",
@@ -685,6 +686,7 @@ const EN: Record<string, string> = {
   "付 {n} 台": "pays {n} tai",
   "海底流局": "Exhaustive draw",
   "沒有人胡牌，莊家連莊。": "Nobody won; the dealer keeps the deal.",
+  "最後一手": "Last hand",
   "最終名次": "Final standings",
   "第 {n} 名　{who}": "#{n}  {who}",
   "下一手即將開始。": "The next hand starts shortly.",

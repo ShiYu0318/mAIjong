@@ -58,13 +58,13 @@ function useScenarioText(info: ScenarioInfo) {
   };
 }
 
-/** The question, shown above the table for the whole hand. */
+/** The question, shown beside the top player for the whole hand. */
 export function ScenarioBanner({ info }: { info: ScenarioInfo }) {
   const t = useT();
   const { title, description } = useScenarioText(info);
   return (
     <section aria-label={t("練習題目")}
-      className="absolute top-3 left-1/2 z-10 w-[min(560px,calc(100%-1.5rem))] -translate-x-1/2 rounded-2xl bg-black/70 px-4 py-2 text-center shadow-lg">
+      className="absolute top-2 right-3 z-10 w-[min(360px,calc(50%-7rem))] rounded-2xl bg-black/70 px-4 py-2 shadow-lg">
       <p className="font-black text-gold">{title}</p>
       <p className="text-sm text-ivory-dim">{description}</p>
     </section>
