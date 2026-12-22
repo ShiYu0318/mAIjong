@@ -57,6 +57,15 @@ export interface GameEnd {
   ranks: number[];
 }
 
+/** REMATCH: who wants another match (seat numbers) and the table it will be played at. */
+export interface Rematch {
+  room_id: string;
+  accepted: number[];
+  /** still on the result screen without an answer */
+  waiting: number[];
+  started: boolean;
+}
+
 type Status = "idle" | "connecting" | "open" | "reconnecting" | "closed";
 
 interface GameState {
@@ -81,6 +90,7 @@ interface GameState {
   /** epoch ms when the next hand starts (NEXT_HAND_IN), for the result countdown */
   nextHandAt: number | null;
   gameEnd: GameEnd | null;
+  rematch: Rematch | null;
   hint: Hint | null;
   coach: CoachNoteData | null;
   /** practice scenarios: how the key move rated */
@@ -166,6 +176,7 @@ const initial = {
   drawInfo: null,
   nextHandAt: null,
   gameEnd: null,
+  rematch: null,
   hint: null,
   coach: null,
   away: {},
@@ -276,6 +287,9 @@ export const useGame = create<GameState>((set, get) => ({
       }
       case "GAME_END":
         set({ gameEnd: p as unknown as GameEnd });
+        break;
+      case "REMATCH":
+        set({ rematch: p as unknown as Rematch });
         break;
       case "CHAT":
         set({ chat: [...get().chat.slice(-100), { seat: p.seat as number, message: p.message as string, at: Date.now(),

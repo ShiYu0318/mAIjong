@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "@/components/Game/Avatar";
 import { CoinIcon } from "@/components/Game/CoinCounter";
@@ -14,6 +13,7 @@ import { useAccount } from "@/store/accountStore";
 import { type GameEnd, useGame } from "@/store/gameStore";
 import { Medal } from "@/components/Game/Medal";
 import { Check } from "lucide-react";
+import { MatchEndActions } from "@/components/HUD/MatchEndActions";
 import { ScenarioWrapUp } from "@/components/HUD/ScenarioPanel";
 
 /** Confetti-like burst in the colours of the equipped win effect. */
@@ -386,10 +386,7 @@ export function ResultOverlay({ names }: { names: string[] }) {
         )}
         </div>
         {gameEnd ? !scenario && (
-          <div className="border-t border-white/10 p-4 text-center short:p-2">
-            <Link href="/" className="btn-game btn-primary px-8 py-3 text-lg short:py-1.5 short:text-base">{t("回大廳")}</Link>
-            {mySeat !== null && <Link href="/profile#history" className="ml-5 text-cyan underline">{t("檢討這場")}</Link>}
-          </div>
+          <MatchEndActions names={names} />
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-6 py-4 text-sm text-mist sm:px-8 short:py-2">
             <NextHandBar />

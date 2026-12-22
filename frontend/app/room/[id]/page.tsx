@@ -38,6 +38,11 @@ const STATUS_TEXT: Record<string, string> = {
 
 export default function RoomPage() {
   const { id } = useParams<{ id: string }>();
+  // a rematch goes from one table straight to the next: start over with nothing of the old one
+  return <RoomView key={id} id={id} />;
+}
+
+function RoomView({ id }: { id: string }) {
   const [ticket, setTicket] = useState<{ seat: number; token: string } | null | undefined>(undefined);
   const router = useRouter();
   const leaving = useRef(false);
@@ -55,6 +60,7 @@ export default function RoomPage() {
   useTableKeys();
 
   useEffect(() => {
+    useGame.getState().reset();
     setTicket(loadTicket(id));
   }, [id]);
 

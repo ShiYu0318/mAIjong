@@ -62,7 +62,7 @@ class JoinIn(BaseModel):
     name: str | None = Field(None, max_length=30)
 
 
-class LeaveIn(BaseModel):
+class SeatIn(BaseModel):
     ws_token: str
 
 
@@ -140,24 +140,47 @@ def join_room(room_id: str, body: JoinIn, user: OptionalUserDep,
     return _join(_room_or_404(manager, room_id), user, body)
 
 
-@router.post("/{room_id}/leave")
-async def leave_room(room_id: str, body: LeaveIn, manager: ManagerDep) -> dict[str, Any]:
-    """Give up a seat before the start. The seat's own token is the proof: a player may
-    have no account."""
-    room = _room_or_404(manager, room_id)
+def _my_seat(room_id: str, ws_token: str) -> tuple[int, str]:
+    """Seat and nonce from the seat's own token, the only proof a player without an account
+    has."""
     try:
-        claims = decode_token(body.ws_token, "ws")
+        claims = decode_token(ws_token, "ws")
     except TokenError as e:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token") from e
     if claims.get("room") != room_id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your seat")
+    return int(claims["seat"]), str(claims.get("nonce", ""))
+
+
+@router.post("/{room_id}/leave")
+async def leave_room(room_id: str, body: SeatIn, manager: ManagerDep) -> dict[str, Any]:
+    """Give up a seat before the start."""
+    room = _room_or_404(manager, room_id)
     try:
-        await room.leave(int(claims["seat"]), str(claims.get("nonce", "")))
+        await room.leave(*_my_seat(room_id, body.ws_token))
     except NotSeated as e:
         raise HTTPException(status.HTTP_403_FORBIDDEN, str(e)) from e
     except ValueError as e:
         raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
     return room.public()
+
+
+@router.post("/{room_id}/rematch", response_model=JoinOut)
+async def rematch(room_id: str, body: SeatIn, manager: ManagerDep) -> JoinOut:
+    """Play again with the same people and settings after a finished private match. Everyone
+    who asks gets a ticket for their own seat at one shared new table; the others at the old
+    table only hear (REMATCH message) who has accepted."""
+    room = _room_or_404(manager, room_id)
+    try:
+        table, seat = await room.accept_rematch(manager, *_my_seat(room_id, body.ws_token))
+    except NotSeated as e:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
+    st = table.seats[seat]
+    assert st is not None
+    return JoinOut(seat=seat, room=table.public(),
+                   ws_token=create_ws_token(table.id, seat, st.user_id, st.name, st.nonce))
 
 
 @router.post("/{room_id}/start")

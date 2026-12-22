@@ -18,6 +18,7 @@ import random
 import secrets
 import string
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
@@ -53,6 +54,7 @@ log = logging.getLogger("maijong.hub")
 
 HINT_COOLDOWN = 5.0
 HINT_LIMIT_RANKED = 3
+REMATCH_SETTLE = 3.0  # someone who drops off the result screen may only be reloading it
 QUICK_RATING_RANGE = 200.0  # SPEC 13 OQ-09: quick match pairs within ±200 before bots fill
 
 
@@ -166,6 +168,9 @@ class Room:
         self.hand_started_at: float | None = None  # wall clock, for games.result duration_s
         self.quick_ratings: list[float] = []  # ratings of people who joined a quick match
         self.touched_at = time.time()  # last arrival, departure or end: idle rooms expire
+        self.rematch: Room | None = None  # the next table, once someone asked for one
+        self.rematch_nonces: dict[int, str] = {}  # seat here → the stay it was given there
+        self.rematch_of: Room | None = None  # while this table waits to replace a finished one
         self._dirty = False
         self._writer_task: asyncio.Task[None] | None = None
         for i, lvl in enumerate(config.bot_levels):
@@ -305,6 +310,7 @@ class Room:
                     await self._broadcast("PLAYER_RECONNECTED", {"seat": seat})
             # still under the lock, so the next hand cannot start halfway through the sync
             await self._sync_one(seat, ws)
+            await self._start_rematch()
         return True
 
     async def disconnect(self, seat: int | None, ws: Socket) -> None:
@@ -322,6 +328,76 @@ class Room:
                 return
             await self._mark_away(st)
 
+    # ------------------------------------------------------------ rematch
+    def _undecided(self) -> list[int]:
+        """People still on the result screen who have not asked for another match."""
+        return [s.index for s in self.seats if s is not None and not s.is_bot and s.sockets
+                and s.index not in self.rematch_nonces]
+
+    def _open_rematch(self, manager: RoomManager) -> Room:
+        """The table the next match is played at. The first to ask creates it, with the bots
+        where they were; an open seat is kept for every person."""
+        nxt = self.rematch
+        if nxt is not None and manager.get(nxt.id) is nxt:
+            return nxt
+        cfg = dataclasses.replace(self.config, bot_levels=[
+            s.bot_level if s is not None else None for s in self.seats])
+        self.rematch_nonces = {}
+        self.rematch = nxt = manager.create(str(uuid.uuid4()), self.kind, cfg, None)
+        nxt.rematch_of = self
+        return nxt
+
+    async def accept_rematch(self, manager: RoomManager, seat: int, nonce: str
+                             ) -> tuple[Room, int]:
+        """Seat this person at the next table, in the same place if it is free. Asking again
+        (another tab, a second press) gives the same seat."""
+        async with self.lock:
+            st = self._holder(seat, nonce)
+            if st is None:
+                raise NotSeated("not your seat")
+            if self.kind != "PRIVATE" or self.status != "GAME_END":
+                raise ValueError("no rematch here")
+            fresh = self.rematch
+            nxt = self._open_rematch(manager)
+            mine = self.rematch_nonces.get(seat)
+            new_seat = next((s.index for s in nxt.seats if s and mine and s.nonce == mine), None)
+            if new_seat is None:
+                new_seat = nxt.join(st.user_id, st.name,
+                                    seat if nxt.seats[seat] is None else None)
+                self.rematch_nonces[seat] = nxt.nonce(new_seat)
+            # the host keeps the table; until they come, the first person to ask can start it
+            if self.host_id is not None and (nxt is not fresh or st.user_id == self.host_id):
+                nxt.host_id = st.user_id
+            await self._send_rematch()
+            return nxt, new_seat
+
+    def _rematch_state(self) -> dict[str, Any]:
+        assert self.rematch is not None
+        return {"room_id": self.rematch.id, "accepted": sorted(self.rematch_nonces),
+                "waiting": self._undecided(), "started": self.rematch.status != "WAITING"}
+
+    async def _send_rematch(self) -> None:
+        """Who wants another match: to the seats only, and never with anyone's ticket."""
+        if self.rematch is not None:
+            for seat in range(4):
+                await self._send_seat(seat, "REMATCH", self._rematch_state())
+
+    async def _start_rematch(self) -> None:
+        """Start a rematch table (under its lock) once everyone still at the finished one has
+        accepted and arrived; until then it is an ordinary waiting room."""
+        old = self.rematch_of
+        if old is None or self.status != "WAITING" or old._undecided():
+            return
+        people = [s for s in self.seats if s is not None and not s.is_bot]
+        if people and all(s.sockets for s in people):
+            await self._start_locked()
+
+    async def _rematch_without_leaver(self) -> None:
+        await asyncio.sleep(REMATCH_SETTLE)
+        if (nxt := self.rematch) is not None:
+            async with nxt.lock:
+                await nxt._start_rematch()
+
     @property
     def _playing(self) -> bool:
         return self.status in ("IN_GAME", "ROUND_END")
@@ -330,6 +406,9 @@ class Room:
         """Start the grace period of a seat nobody is connected to. The others can show how
         long until an AI plays it (before the start there is no such limit)."""
         st.disconnected_at = time.time()
+        if self.rematch is not None:
+            await self._send_rematch()
+            self._spawn(self._rematch_without_leaver())
         grace = get_settings().grace_period_sec if self._playing else None
         await self._broadcast("PLAYER_DISCONNECTED", {"seat": st.index, "grace": grace})
         if self._playing:
@@ -380,6 +459,9 @@ class Room:
         for st in self.seats:
             if st is not None and not st.is_bot and not st.sockets:
                 await self._mark_away(st)
+        if (old := self.rematch_of) is not None:
+            self.rematch_of = None  # or every table of a long evening would stay in memory
+            await old._send_rematch()
         await self._new_hand()
 
     async def _new_hand(self) -> None:
@@ -923,6 +1005,8 @@ class Room:
                 if seat is not None and seat in acting_players(self.game):
                     await self._send(t, "ACTION_REQUEST", self._request(seat))
             await self._send_hand_end(t)
+            if seat is not None and self.rematch is not None:
+                await self._send(t, "REMATCH", self._rematch_state())
 
     async def _send_hand_end(self, ws: Socket) -> None:
         """How the hand ended, for someone who (re)connects while its result is up. Rewards
