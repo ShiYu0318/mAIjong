@@ -14,7 +14,7 @@ class ReplayError(ValueError):
     pass
 
 
-def _header(records: list[dict[str, Any]]) -> tuple[dict[str, Any], list[list[int]]]:
+def header(records: list[dict[str, Any]]) -> tuple[dict[str, Any], list[list[int]]]:
     if not records or records[0].get("type") != "META":
         raise ReplayError("missing replay header")
     meta = records[0]
@@ -24,7 +24,7 @@ def _header(records: list[dict[str, Any]]) -> tuple[dict[str, Any], list[list[in
     return meta, actions
 
 
-def _start(meta: dict[str, Any]) -> GameState:
+def start_state(meta: dict[str, Any]) -> GameState:
     """The position the recorded actions start from."""
     ruleset = int(meta.get("ruleset", 1))  # hands stored before the field used version 1
     if meta.get("scenario"):
@@ -48,8 +48,8 @@ def _event_key(ev: dict[str, Any]) -> tuple[Any, ...]:
 def verify_records(records: list[dict[str, Any]]) -> None:
     """Re-run a stored hand from its start and action log; the event log and the result
     must match what was saved. Raises ReplayError on any difference."""
-    meta, actions = _header(records)
-    s = _start(meta)
+    meta, actions = header(records)
+    s = start_state(meta)
     for seat, aid in actions:
         s, _ = apply_action(s, seat, decode_action(aid))
     if s.result != meta["result"]:
@@ -61,9 +61,9 @@ def verify_records(records: list[dict[str, Any]]) -> None:
 
 def build_frames(records: list[dict[str, Any]]) -> dict[str, Any]:
     """records: lines of a stored .jsonl replay (META first, then events)."""
-    meta, actions = _header(records)
+    meta, actions = header(records)
     decisions = {ev["seq"]: ev["ai_decision"] for ev in records[1:] if "ai_decision" in ev}
-    s = _start(meta)
+    s = start_state(meta)
     frames: list[dict[str, Any]] = [{"index": 0, "actor": None, "action": None, "events": [],
                "view": masked_state(s, None, reveal_all=True), "decision": None}]
     for i, (seat, aid) in enumerate(actions, start=1):

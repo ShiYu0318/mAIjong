@@ -272,7 +272,42 @@ export interface Annotation {
   user: string;
 }
 
+interface MoveFacts {
+  tile?: number;
+  shanten: number;
+  live?: number;
+  danger?: number;
+  tai?: number | null;
+}
+
+/** One decision of a reviewed hand (backend/review.py). */
+export interface ReviewDecision {
+  /** the replay step the decision was made in; the move itself leads to step + 1 */
+  step: number;
+  turn: number;
+  kind: "discard" | "call" | "kong" | "win";
+  verdict: "best" | "fine" | "questionable";
+  cost: number;
+  called: number | null;
+  threat: "declared" | "suspected" | "late" | null;
+  chosen: { action_type: string; tile: number | null };
+  suggested: { action_type: string; tile: number | null };
+  mine: MoveFacts | null;
+  ai: MoveFacts | null;
+  reasons: string[];
+}
+
+export interface HandReview {
+  seat: number;
+  accuracy: number | null;
+  counts: Record<ReviewDecision["verdict"], number>;
+  automatic: number;
+  key_steps: number[];
+  decisions: ReviewDecision[];
+}
+
 export const games = {
+  review: (id: string, seat: number) => api<HandReview>(`/games/${id}/review?seat=${seat}`),
   frames: (id: string) => api<{ meta: Record<string, unknown>; frames: ReplayFrame[]; game: GameSummary }>(`/games/${id}/frames`),
   replayUrl: (id: string) => api<{ url: string }>(`/games/${id}/replay`),
   annotations: (id: string) => api<Annotation[]>(`/games/${id}/annotations`),
