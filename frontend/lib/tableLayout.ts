@@ -37,7 +37,8 @@ export function tableLayout(W: number, H: number): TableLayout {
   if (compact && H > W * 0.8) {
     // portrait phone: the hand in two rows of about nine (tiles near fingertip size); there is
     // no room beside the table, so the other three players line up above it
-    const handW = Math.min(52, (W - 16) / 9.6);
+    // (smaller still when a panel below the table takes part of the height)
+    const handW = Math.min(52, (W - 16) / 9.6, H * 0.085);
     const handH = (handW * TILE_H) / TILE_W;
     const handBlock = handH * 2 + 6 + 18;
     const rim = 8;
@@ -51,7 +52,7 @@ export function tableLayout(W: number, H: number): TableLayout {
     return { W, H, L, cx: W / 2, cy: top + L / 2, handW, handH, sd, sdH: (sd * TILE_H) / TILE_W,
       compact, handRows: 2, handBlock, rim, panelW, panelH, panelLine: false };
   }
-  const handW = Math.min(62, Math.max(28, (W - 48) / 21));
+  const handW = Math.min(62, Math.max(28, (W - 48) / 21), compact ? Math.max(28, H * 0.11) : 62);
   const handH = (handW * TILE_H) / TILE_W;
   const handBlock = handH + 18;
   const rim = compact ? 8 : 14;

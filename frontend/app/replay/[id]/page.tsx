@@ -4,6 +4,7 @@ import { TableFelt, TableHud, useTableLayout } from "@/components/Board/TableOve
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { Check, Download, PanelRight, Share2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Annotation, ApiError, apiUrl, authToken, games, type GameSummary, type ReplayFrame } from "@/lib/api";
 import { actionLabel, describeAction } from "@/lib/actions";
@@ -11,6 +12,8 @@ import { localName, taiName, useT } from "@/lib/i18n";
 import { pressable, typing, useReleasePointerFocus } from "@/components/HUD/TableAccess";
 import { MissingState } from "@/components/Game/MissingState";
 import { windName } from "@/lib/tiles";
+
+const headerButton = "flex min-h-8 min-w-8 items-center justify-center rounded border border-ivory/30 px-2 py-1 hover:bg-ivory/10 lg:px-3";
 
 const TableCanvas = dynamic(() => import("@/components/Board/TableCanvas").then((m) => m.TableCanvas), { ssr: false });
 
@@ -28,6 +31,8 @@ export default function ReplayPage() {
   const [notes, setNotes] = useState<Annotation[]>([]);
   const [draft, setDraft] = useState("");
   const [copied, setCopied] = useState(false);
+  /** below `lg` the step details fold away; the table gets the room until they are asked for */
+  const [details, setDetails] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -88,24 +93,27 @@ export default function ReplayPage() {
 
   return (
     <main className="flex h-dvh flex-col">
-      <header className="flex flex-wrap items-center gap-4 border-b border-felt-line px-4 py-2 text-sm">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-felt-line px-3 py-1.5 text-sm sm:px-4 lg:gap-x-4 lg:py-2 short:py-0.5">
         <Link href="/" className="font-display text-xl">{t("麥醬")}</Link>
-        <span className="text-mist">
+        <span className="min-w-0 flex-1 truncate text-mist sm:flex-none">
           {t("錄影・{wind}風圈第 {n} 手", { wind: windName(game?.round_wind ?? 0), n: (game?.hand_index ?? 0) + 1 })}
           {frame.view.dealer_streak > 0 && <span className="ml-1 text-gold">{t("連 {n}", { n: frame.view.dealer_streak })}</span>}
         </span>
-        <label className="flex items-center gap-2 text-mist">
-          {t("視角")}
-          <select value={seat} onChange={(e) => setSeat(Number(e.target.value))}
-            className="rounded border border-felt-line bg-felt-deep px-2 py-1 text-ivory">
-            {names.map((n, k) => <option key={k} value={k}>{n}</option>)}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-mist">
-          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
-          {t("顯示所有手牌")}
-        </label>
-        <div className="ml-auto flex gap-2">
+        {/* second line on portrait phones, inline everywhere else */}
+        <div className="flex min-w-0 items-center gap-3 text-mist max-sm:order-last max-sm:w-full">
+          <label className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0">{t("視角")}</span>
+            <select value={seat} onChange={(e) => setSeat(Number(e.target.value))}
+              className="min-w-0 truncate rounded border border-felt-line bg-felt-deep px-2 py-1 text-ivory">
+              {names.map((n, k) => <option key={k} value={k}>{n}</option>)}
+            </select>
+          </label>
+          <label className="flex shrink-0 items-center gap-2">
+            <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
+            {t("顯示所有手牌")}
+          </label>
+        </div>
+        <div className="ml-auto flex shrink-0 gap-2">
           <button onClick={async () => {
             setActionError(null);
             try {
@@ -114,20 +122,27 @@ export default function ReplayPage() {
             } catch {
               setActionError(t("無法下載錄影檔。"));
             }
-          }} className="rounded border border-ivory/30 px-3 py-1 hover:bg-ivory/10">{t("下載錄影檔")}</button>
+          }} aria-label={t("下載錄影檔")} title={t("下載錄影檔")} className={headerButton}>
+            <Download size={16} strokeWidth={2.4} aria-hidden="true" className="lg:hidden" />
+            <span className="hidden lg:inline">{t("下載錄影檔")}</span>
+          </button>
           <button onClick={() => navigator.clipboard?.writeText(window.location.href).then(() => setCopied(true))
             .catch(() => setActionError(t("無法複製連結。")))}
-            className="rounded border border-ivory/30 px-3 py-1 hover:bg-ivory/10">{copied ? t("已複製") : t("分享連結")}</button>
+            aria-label={copied ? t("已複製") : t("分享連結")} title={t("分享連結")} className={headerButton}>
+            {copied ? <Check size={16} strokeWidth={2.6} aria-hidden="true" className="lg:hidden" />
+              : <Share2 size={16} strokeWidth={2.4} aria-hidden="true" className="lg:hidden" />}
+            <span className="hidden lg:inline">{copied ? t("已複製") : t("分享連結")}</span>
+          </button>
         </div>
         {actionError && <p role="alert" className="w-full text-zhong">{actionError}</p>}
       </header>
-      <div className="flex min-h-0 flex-1">
-        <section ref={tableRef} className="relative min-w-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row landscape:flex-row">
+        <section ref={tableRef} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
           {layout && <TableFelt g={layout} />}
           <TableCanvas fixed={fixed} />
           {layout && <TableHud g={layout} view={fixed.view} names={fixed.names} />}
         </section>
-        <aside className="hidden w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l border-felt-line p-4 text-sm lg:flex">
+        <aside id="replay-details" aria-label={t("這一步的詳情")} className={`${details ? "flex" : "hidden"} shrink-0 flex-col gap-4 overflow-y-auto border-felt-line p-4 text-sm max-lg:portrait:max-h-[30dvh] max-lg:portrait:border-t max-lg:landscape:w-56 max-lg:landscape:border-l max-lg:landscape:p-3 md:max-lg:landscape:w-64 lg:flex lg:w-80 lg:border-l`}>
           <div>
             <p className="text-mist">{t("第 {i} / {last} 步", { i, last })}</p>
             <p className="mt-1 text-lg">
@@ -184,15 +199,19 @@ export default function ReplayPage() {
           </div>
         </aside>
       </div>
-      <footer className="flex items-center gap-3 border-t border-felt-line px-4 py-3">
-        <button onClick={() => step(-1)} aria-label={t("上一步")} className="rounded border border-ivory/30 px-3 py-1">‹</button>
-        <button onClick={() => setPlaying(!playing)} className="w-16 rounded bg-ivory px-3 py-1 text-ink">
+      <footer className="flex items-center gap-2 border-t border-felt-line px-3 py-2 sm:gap-3 sm:px-4 lg:py-3 short:py-1">
+        <button onClick={() => step(-1)} aria-label={t("上一步")} className="shrink-0 rounded border border-ivory/30 px-3 py-1">‹</button>
+        <button onClick={() => setPlaying(!playing)} className="w-16 shrink-0 rounded bg-ivory py-1 text-center whitespace-nowrap text-ink">
           {playing ? t("暫停") : t("播放")}
         </button>
-        <button onClick={() => step(1)} aria-label={t("下一步")} className="rounded border border-ivory/30 px-3 py-1">›</button>
+        <button onClick={() => step(1)} aria-label={t("下一步")} className="shrink-0 rounded border border-ivory/30 px-3 py-1">›</button>
         <input type="range" min={0} max={last} value={i} onChange={(e) => setI(Number(e.target.value))}
-          aria-label={t("時間軸")} className="flex-1 accent-ivory" />
-        <span className="tabular w-20 text-right text-mist">{i}/{last}</span>
+          aria-label={t("時間軸")} className="min-w-0 flex-1 accent-ivory" />
+        <span className="tabular shrink-0 text-right text-mist lg:w-20">{i}/{last}</span>
+        <button onClick={() => setDetails(!details)} aria-expanded={details} aria-controls="replay-details"
+          className={`flex shrink-0 items-center gap-1.5 rounded border border-ivory/30 px-2 py-1 whitespace-nowrap lg:hidden ${details ? "bg-ivory/15" : ""}`}>
+          <PanelRight size={16} strokeWidth={2.4} aria-hidden="true" className="portrait:rotate-90" />{t("詳情")}
+        </button>
       </footer>
     </main>
   );

@@ -468,6 +468,10 @@ const EN: Record<string, string> = {
   "AI 的判斷": "What the AI weighed",
   "（逾時代打）": " (auto-played on timeout)",
   "（選擇）": " (chosen)",
+  "這一步的詳情": "Details of this step",
+  "詳情": "Details",
+  "牌局紀錄與聊天": "Log and chat",
+  "牌局紀錄與聊天，{n} 則未讀": "Log and chat, {n} unread",
   "這一步的筆記": "Notes on this step",
   "還沒有筆記。": "No notes yet.",
   "{user}：": "{user}: ",
@@ -648,6 +652,7 @@ const EN: Record<string, string> = {
   "剩餘 {n} 秒": "{n} seconds left",
   // hint & coach
   "打牌提示": "Discard hint",
+  "關閉": "Close",
   "關閉提示": "Close hint",
   "本場還能用 {n} 次提示": "{n} hints left this game",
   "聽牌": "Ready",
