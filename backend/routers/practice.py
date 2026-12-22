@@ -224,4 +224,4 @@ async def play_scenario(scenario_id: str, request: Request) -> dict[str, Any]:
     room.join(None, name, seat)
     await room.start()
     return {"room": room.public(), "seat": seat,
-            "ws_token": create_ws_token(room.id, seat, None, name)}
+            "ws_token": create_ws_token(room.id, seat, None, name, room.nonce(seat))}

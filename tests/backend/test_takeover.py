@@ -116,7 +116,7 @@ def test_leaving_between_two_hands_is_taken_over_too(monkeypatch):
         room = RoomManager().create("r", "PRIVATE", cfg, None)
         seat = room.join(None, "A")
         ws = Recorder()
-        await room.connect(seat, ws)
+        await room.connect(seat, ws, room.nonce(seat))
         room.status = "ROUND_END"
         await room.disconnect(seat, ws)
         await asyncio.sleep(0.3)

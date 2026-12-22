@@ -457,3 +457,48 @@ test("a device clock that is off does not change the seconds left", async ({ pag
   const clock = page.getByLabel(/剩餘 \d+ 秒/);
   expect(Number((await clock.getAttribute("aria-label"))!.match(/\d+/)![0])).toBeGreaterThan(20);
 });
+
+test("only the host starts, and a guest can leave the seat and hand it on", async ({ page, browser }) => {
+  await page.goto("/");
+  await page.getByLabel("座位 2").selectOption("open");
+  await page.getByRole("button", { name: "開桌" }).click();
+  await page.waitForURL(/\/room\//);
+  await expect(page.getByText("房主", { exact: true })).toHaveCount(1);
+
+  const friend = await (await browser.newContext()).newPage();
+  await friend.goto("/");  // gets an account of its own
+  await expect(friend.getByText("Lv.1").first()).toBeVisible();
+  await friend.goto(page.url());
+  await friend.getByRole("button", { name: "入座" }).click();
+  await expect(friend.getByText("等待房主開始…")).toBeVisible();
+  await expect(friend.getByRole("button", { name: "開始", exact: true })).toHaveCount(0);
+
+  // the guest leaves: their place is free again and the lobby opens
+  await friend.getByRole("button", { name: "離開座位" }).click();
+  await friend.waitForURL((u) => u.pathname === "/");
+  await expect(page.getByText("空位", { exact: true })).toHaveCount(1);
+
+  // back again, and now the host leaves: the friend becomes the host
+  await friend.goto(page.url());
+  await friend.getByRole("button", { name: "入座" }).click();
+  await expect(friend.getByText("等待房主開始…")).toBeVisible();
+  await page.getByRole("button", { name: "離開座位" }).click();
+  await page.waitForURL((u) => u.pathname === "/");
+  await expect(friend.getByRole("button", { name: "開始", exact: true })).toBeVisible();
+});
+
+test("the invite link can be copied without the clipboard API", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "clipboard", { get: () => undefined });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "開桌" }).click();
+  await page.waitForURL(/\/room\//);
+  await page.getByRole("button", { name: "複製邀請連結" }).click();
+  await expect(page.getByRole("button", { name: "已複製連結" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "複製邀請連結" })).toBeVisible();  // ready again
+
+  await page.evaluate(() => { document.execCommand = () => false; });
+  await page.getByRole("button", { name: "複製邀請連結" }).click();
+  await expect(page.getByLabel("邀請連結", { exact: true })).toHaveValue(page.url());
+});

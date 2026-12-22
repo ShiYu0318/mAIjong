@@ -284,7 +284,8 @@ async def arena_human_join(request: Request, db: SessionDep, user: UserDep) -> d
                                                                 agent_ids)
     await room.start()
     return {"room": room.public(), "seat": seat,
-            "ws_token": create_ws_token(room.id, seat, user.id, user.username)}
+            "ws_token": create_ws_token(room.id, seat, user.id, user.username,
+                                        room.nonce(seat))}
 
 
 

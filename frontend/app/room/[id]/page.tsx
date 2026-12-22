@@ -2,8 +2,8 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { ActionBar, ReadyWaits } from "@/components/HUD/ActionBar";
 import { AwayNotice } from "@/components/HUD/AwayNotice";
 import { CoachNote } from "@/components/HUD/CoachNote";
@@ -38,6 +38,8 @@ const STATUS_TEXT: Record<string, string> = {
 export default function RoomPage() {
   const { id } = useParams<{ id: string }>();
   const [ticket, setTicket] = useState<{ seat: number; token: string } | null | undefined>(undefined);
+  const router = useRouter();
+  const leaving = useRef(false);
   const [name, setName] = useState("");
   const [joinError, setJoinError] = useState<string | null>(null);
   /** the table an invite link points at, looked up before offering a seat */
@@ -64,12 +66,26 @@ export default function RoomPage() {
     if (!ticket) return;
     useGame.getState().reset();
     const sock = new GameSocket(id, ticket.token, () => {
+      if (leaving.current) return;  // our own goodbye; we are on the way to the lobby
       clearTicket(id);  // fall back to the invite page, which says what became of the table
       setTicket(null);
     });
     sock.connect();
     return () => sock.close();
   }, [id, ticket]);
+
+  const leave = async () => {
+    if (!ticket) return;
+    leaving.current = true;
+    try {
+      await rooms.leave(id, ticket.token);
+    } catch (e) {
+      leaving.current = false;
+      throw e;
+    }
+    clearTicket(id);
+    router.push("/");
+  };
 
   if (ticket === undefined) return null;
 
@@ -116,7 +132,7 @@ export default function RoomPage() {
   const names = (room?.seats ?? []).map((s, i) => (s ? localName(s.name) : t("座位 {n}", { n: i + 1 })));
 
   if (room?.status === "WAITING" || (!view && room)) {
-    return room.status === "WAITING" ? <WaitingRoom room={room} seat={seat} /> : <Loading />;
+    return room.status === "WAITING" ? <WaitingRoom room={room} seat={seat} onLeave={leave} /> : <Loading />;
   }
   if (!room) return <Loading text={t(STATUS_TEXT[status] ?? "載入中…")} />;
 

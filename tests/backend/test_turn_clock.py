@@ -19,7 +19,7 @@ async def table(bots: list[int | None], **cfg) -> tuple[Room, dict[int, Sock]]:
         if bots[i] is None:
             seat = room.join(None, f"P{i}")
             socks[seat] = Sock()
-            await room.connect(seat, socks[seat])
+            await room.connect(seat, socks[seat], room.nonce(seat))
     await room.start()
     return room, socks
 

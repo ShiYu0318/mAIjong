@@ -50,6 +50,8 @@ const SERVER_ERRORS: Record<string, string> = {
   "room full": "這桌已經坐滿了。",
   "room not found": "找不到這個房間。",
   "only the host can start": "只有開桌的人可以開始。",
+  "not your seat": "這個座位已經不是你的了。",
+  "cannot leave a started game": "牌局已經開始，不能離開座位。",
   "not enough coins": "金幣不足。",
   "already owned": "已經擁有這個物品。",
   "not owned": "還沒有這個物品。",
@@ -135,6 +137,8 @@ export const rooms = {
   join: (roomId: string, name?: string, seat?: number) =>
     api<JoinResult>(`/rooms/${roomId}/join`, { method: "POST", json: { name, seat } }),
   start: (roomId: string) => api<RoomInfo>(`/rooms/${roomId}/start`, { method: "POST" }),
+  leave: (roomId: string, wsToken: string) =>
+    api<RoomInfo>(`/rooms/${roomId}/leave`, { method: "POST", json: { ws_token: wsToken } }),
   quick: (name?: string) => api<JoinResult>("/rooms/quick/join", { method: "POST", json: { name } }),
 };
 
