@@ -9,6 +9,8 @@ export interface ChatLine {
   seat: number;
   message: string;
   at: number;
+  /** a quick phrase, by its id in content/phrases.ts */
+  phrase?: string;
 }
 
 export interface HintCandidate {
@@ -276,7 +278,8 @@ export const useGame = create<GameState>((set, get) => ({
         set({ gameEnd: p as unknown as GameEnd });
         break;
       case "CHAT":
-        set({ chat: [...get().chat.slice(-100), { seat: p.seat as number, message: p.message as string, at: Date.now() }] });
+        set({ chat: [...get().chat.slice(-100), { seat: p.seat as number, message: p.message as string, at: Date.now(),
+          ...(typeof p.phrase === "string" ? { phrase: p.phrase } : {}) }] });
         break;
       case "PLAYER_DISCONNECTED": {
         const grace = typeof p.grace === "number" ? p.grace : null;

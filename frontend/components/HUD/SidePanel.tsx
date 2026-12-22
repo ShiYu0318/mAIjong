@@ -1,7 +1,9 @@
 "use client";
 
-import { MessageSquareText, X } from "lucide-react";
+import { MessageSquareText } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Sheet } from "@/components/HUD/Sheet";
+import { chatText } from "@/content/phrases";
 import { useT } from "@/lib/i18n";
 import { useGame } from "@/store/gameStore";
 
@@ -38,7 +40,7 @@ export function SidePanel({ names, initialTab = "log", onChatSeen }: {
         {tab === "log"
           ? log.map((l, i) => <p key={i} className="py-0.5 text-mist">{l}</p>)
           : chat.map((c, i) => (
-            <p key={i} className="py-0.5"><span className="text-mist">{t("{user}：", { user: names[c.seat] })}</span>{c.message}</p>
+            <p key={i} className="py-0.5"><span className="text-mist">{t("{user}：", { user: names[c.seat] })}</span>{chatText(c, t)}</p>
           ))}
         <div ref={endRef} />
       </div>
@@ -58,26 +60,15 @@ export function SidePanel({ names, initialTab = "log", onChatSeen }: {
 }
 
 /** Below `lg` the panel has no room beside the table: a header button opens it as a sheet and
- * counts the messages that came in meanwhile. A native modal dialog keeps focus inside, closes
- * on Esc and gives focus back to the button. */
+ * counts the messages that came in meanwhile. */
 export function SideSheet({ names }: { names: string[] }) {
   const chat = useGame((s) => s.chat);
   const mySeat = useGame((s) => s.seat);
   const t = useT();
   const [open, setOpen] = useState(false);
   const [seenAt, setSeenAt] = useState(0);
-  const ref = useRef<HTMLDialogElement>(null);
   const unread = chat.filter((c) => c.at > seenAt && c.seat !== mySeat).length;
   const onChatSeen = useCallback(() => setSeenAt(useGame.getState().chat.at(-1)?.at ?? 0), []);
-  useEffect(() => {
-    if (!open) return;
-    ref.current?.showModal();
-    // widened past `lg`: the panel is beside the table again
-    const wide = window.matchMedia("(min-width: 64rem)");
-    const close = () => ref.current?.close();
-    wide.addEventListener("change", close);
-    return () => wide.removeEventListener("change", close);
-  }, [open]);
   return (
     <div className="lg:hidden">
       <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}
@@ -91,19 +82,9 @@ export function SideSheet({ names }: { names: string[] }) {
         )}
       </button>
       {open && (
-        <dialog ref={ref} aria-label={t("牌局紀錄與聊天")} onClose={() => setOpen(false)}
-          onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
-          className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-80 max-w-[85vw] bg-transparent text-ivory backdrop:bg-black/40">
-          <div className="flex h-full flex-col gap-2 bg-felt p-3 whitespace-normal shadow-2xl">
-            <button type="button" onClick={() => ref.current?.close()} aria-label={t("關閉")}
-              className="flex size-9 shrink-0 items-center justify-center self-end rounded-full bg-black/25 hover:bg-black/40">
-              <X size={18} strokeWidth={2.6} aria-hidden="true" />
-            </button>
-            <div className="min-h-0 flex-1">
-              <SidePanel names={names} initialTab={unread ? "chat" : "log"} onChatSeen={onChatSeen} />
-            </div>
-          </div>
-        </dialog>
+        <Sheet label={t("牌局紀錄與聊天")} onClose={() => setOpen(false)} belowLg>
+          <SidePanel names={names} initialTab={unread ? "chat" : "log"} onChatSeen={onChatSeen} />
+        </Sheet>
       )}
     </div>
   );

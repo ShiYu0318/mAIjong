@@ -101,6 +101,8 @@ export interface RoomInfo {
     /** regional tai table; missing on servers from before it existed */
     tai_rules?: TaiRules;
     bot_levels: (number | null)[];
+    /** guided game: the coach comments on every discard */
+    tutor?: boolean;
   };
   match: {
     dealer: number;
@@ -109,7 +111,23 @@ export interface RoomInfo {
     hands_played: number;
     scores: number[];
     finished: boolean;
+    history?: HandRecord[];
   } | null;
+}
+
+/** A finished hand of the match, for the score sheet. */
+export interface HandRecord {
+  dealer: number;
+  streak: number;
+  round_wind: number;
+  /** null: nobody won */
+  winner: number | null;
+  loser: number | null;
+  self_draw: boolean;
+  flower_win: boolean;
+  tai: number;
+  items: { id: string; tai: number }[];
+  payments: number[];
 }
 
 export interface ServerMessage {
