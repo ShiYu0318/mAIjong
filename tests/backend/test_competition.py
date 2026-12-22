@@ -188,3 +188,13 @@ def test_out_of_range_ids_and_pages(client):
     r = client.post(f"/api/v1/games/{game.id}/annotations", headers=auth(token),
                     json={"seq": int(huge), "note": "x"})
     assert r.status_code == 422
+
+
+def test_a_players_manifest_cannot_claim_to_be_a_house_agent():
+    """House agents run inside the server; anything a player owns stays in the sandbox."""
+    from backend.arena import house_spec, playable
+    from backend.models import Agent
+
+    mine = Agent(name="x", owner_id="someone", manifest={"house": "ppo:/tmp/evil.pt"})
+    assert house_spec(mine) is None and not playable(mine)
+    assert house_spec(Agent(name="y", owner_id=None, manifest={"house": "lv3"})) == "lv3"

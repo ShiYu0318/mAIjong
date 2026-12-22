@@ -34,6 +34,12 @@ MAX_VIOLATIONS = 3
 FAST_DECISION = 0.001  # seconds; flagged when the hand is complex
 
 
+def house_spec(agent: Agent) -> str | None:
+    """The built-in bot behind a house agent. It runs inside the server, so only the
+    platform's own rows count: a player's manifest claiming "house" is ignored."""
+    return agent.manifest.get("house") if agent.owner_id is None else None
+
+
 def ensure_house_agents(db: Session) -> list[Agent]:
     out = []
     for name, spec in HOUSE_AGENTS.items():
@@ -59,7 +65,7 @@ def verify_model_hash(agent: Agent) -> bool:
 def playable(agent: Agent) -> bool:
     """House agents always; a submission only while its files are still on disk (they live
     under MAIJONG_DATA_DIR, which a container must keep on a volume)."""
-    if agent.manifest.get("house"):
+    if house_spec(agent):
         return True
     return bool(agent.submission_path) and (Path(str(agent.submission_path)) / "agent.py").exists()
 
@@ -93,7 +99,7 @@ class SeatRunner:
 
     @classmethod
     def create(cls, agent: Agent, seed: int) -> SeatRunner:
-        house = agent.manifest.get("house")
+        house = house_spec(agent)
         if house:
             return cls(agent, house=make_agent(house, seed))
         assert agent.submission_path is not None
@@ -239,5 +245,5 @@ class SandboxAgent:
 
 
 def agent_for_room(agent: Agent) -> Any:
-    house = agent.manifest.get("house")
+    house = house_spec(agent)
     return make_agent(house, 0) if house else SandboxAgent(agent)
