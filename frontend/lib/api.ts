@@ -51,6 +51,7 @@ const SERVER_ERRORS: Record<string, string> = {
   "room full": "這桌已經坐滿了。",
   "room not found": "找不到這個房間。",
   "only the host can start": "只有開桌的人可以開始。",
+  "no rematch here": "這一桌還不能再來一場。",
   "not your seat": "這個座位已經不是你的了。",
   "cannot leave a started game": "牌局已經開始，不能離開座位。",
   "not enough coins": "金幣不足。",
@@ -138,6 +139,9 @@ export const rooms = {
   get: (code: string) => api<RoomInfo>(`/rooms/${encodeURIComponent(code)}`),
   join: (roomId: string, name?: string, seat?: number) =>
     api<JoinResult>(`/rooms/${roomId}/join`, { method: "POST", json: { name, seat } }),
+  /** another match with the same people: a ticket for our own seat at the new table */
+  rematch: (roomId: string, wsToken: string) =>
+    api<JoinResult>(`/rooms/${roomId}/rematch`, { method: "POST", json: { ws_token: wsToken } }),
   start: (roomId: string) => api<RoomInfo>(`/rooms/${roomId}/start`, { method: "POST" }),
   leave: (roomId: string, wsToken: string) =>
     api<RoomInfo>(`/rooms/${roomId}/leave`, { method: "POST", json: { ws_token: wsToken } }),

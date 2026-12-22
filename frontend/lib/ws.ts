@@ -8,6 +8,7 @@ export class GameSocket {
   private closed = false;
   private retries = 0;
   private ping: ReturnType<typeof setInterval> | null = null;
+  private retry: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private roomId: string, private token: string | null,
     private onRefused?: () => void) {}
@@ -20,12 +21,14 @@ export class GameSocket {
     const ws = new WebSocket(`${wsUrl()}/ws/game/${this.roomId}${q}`);
     this.ws = ws;
     ws.onopen = () => {
+      if (this.closed) return;
       this.retries = 0;
       useGame.getState().setStatus("open");
       useGame.getState().setSender((m) => this.send(m));
       this.ping = setInterval(() => this.send({ type: "PING" }), 30_000);
     };
     ws.onmessage = (e) => {
+      if (this.closed) return;
       let frame: ServerMessage;
       try {
         frame = JSON.parse(e.data) as ServerMessage;
@@ -37,16 +40,18 @@ export class GameSocket {
     };
     ws.onclose = (e) => {
       if (this.ping) clearInterval(this.ping);
+      // we closed it: the store may already belong to the next table (a rematch)
+      if (this.closed) return;
       useGame.getState().setSender(null);
-      if (this.closed || e.code >= 4400) {
+      if (e.code >= 4400) {
         // the server refused this ticket (4401, 4403) or no longer has the table (4404)
-        if (!this.closed && [4401, 4403, 4404].includes(e.code)) this.onRefused?.();
+        if ([4401, 4403, 4404].includes(e.code)) this.onRefused?.();
         useGame.getState().setStatus("closed");
         return;
       }
       this.retries += 1;
       useGame.getState().setStatus("reconnecting");
-      setTimeout(() => this.connect(), Math.min(10_000, 500 * 2 ** this.retries));
+      this.retry = setTimeout(() => this.connect(), Math.min(10_000, 500 * 2 ** this.retries));
     };
   }
 
@@ -57,6 +62,7 @@ export class GameSocket {
   close() {
     this.closed = true;
     if (this.ping) clearInterval(this.ping);
+    if (this.retry) clearTimeout(this.retry);
     this.ws?.close();
   }
 }
