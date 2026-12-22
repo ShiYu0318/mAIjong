@@ -71,7 +71,7 @@ test("two friends play again: same table, own seats, and it starts by itself", a
   await b.getByRole("textbox", { name: "聊天訊息" }).fill("再打一場");
   await b.getByRole("button", { name: "送出" }).click();
   await a.getByRole("tab", { name: /聊天/ }).click();
-  await expect(a.getByText("再打一場")).toBeVisible();
+  await expect(a.locator("aside").getByText("再打一場")).toBeVisible();
 });
 
 test("a table that was cleared away says so instead of failing silently", async ({ page, browser }) => {

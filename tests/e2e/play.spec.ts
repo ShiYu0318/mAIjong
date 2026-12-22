@@ -131,8 +131,9 @@ test("every page reads in English once switched", async ({ page }) => {
     await page.waitForLoadState("networkidle");
     // runs of two or more Chinese characters; the language toggle says 中文 and the footer
     // carries the author's own name
-    const chinese = (await page.locator("body").innerText()).match(/[\u4e00-\u9fff]{2,}/g) ?? [];
-    expect(chinese.filter((w) => w !== "中文" && w !== "黃士育"), path).toEqual([]);
+    // (the server sends Chinese; the page switches once its script has run)
+    await expect.poll(async () => ((await page.locator("body").innerText()).match(/[\u4e00-\u9fff]{2,}/g) ?? [])
+      .filter((w) => w !== "中文" && w !== "黃士育"), { message: path }).toEqual([]);
   }
 });
 
