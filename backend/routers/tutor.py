@@ -46,8 +46,6 @@ def lessons() -> list[dict[str, str]]:
 
 @router.post("/analyze")
 def analyze(body: AnalyzeIn) -> dict[str, Any]:
-    if any(not 0 <= t < 34 for t in body.hand) or any(not 34 <= f < 42 for f in body.flowers):
-        raise HTTPException(422, "牌張編號不正確")
     melds = [Meld(m.type, tuple(m.tiles)) for m in body.melds]
     try:
         return analyze_hand(HandInput(body.hand, melds, body.flowers, body.seat_wind,

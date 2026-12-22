@@ -11,7 +11,7 @@ def test_replay_frames_download_and_annotations(client):
         client.post(f"/api/v1/rooms/{room['room_id']}/start", headers=auth(token))
         play_until_game_end(ws, j["seat"], [])
 
-    games = client.get(f"/api/v1/users/{user['id']}/games").json()
+    games = client.get(f"/api/v1/users/{user['id']}/games", headers=auth(token)).json()
     assert len(games) >= 4
     gid = games[0]["id"]
     data = client.get(f"/api/v1/games/{gid}/frames").json()

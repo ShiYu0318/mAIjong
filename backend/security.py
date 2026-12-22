@@ -14,14 +14,19 @@ ALGORITHM = "HS256"
 WS_TOKEN_TTL = timedelta(hours=12)
 
 
+def _secret(password: str) -> bytes:
+    """bcrypt reads 72 bytes; version 5 refuses longer input instead of ignoring the rest."""
+    return password.encode()[:72]
+
+
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+    return bcrypt.hashpw(_secret(password), bcrypt.gensalt()).decode()
 
 
 def verify_password(password: str, hashed: str | None) -> bool:
     if not hashed:
         return False
-    return bcrypt.checkpw(password.encode(), hashed.encode())
+    return bcrypt.checkpw(_secret(password), hashed.encode())
 
 
 def _encode(claims: dict[str, Any], ttl: timedelta) -> str:

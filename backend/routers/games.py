@@ -13,7 +13,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from backend.deps import SessionDep, UserDep
+from backend.deps import OptionalUserDep, PageParam, SessionDep, UserDep
 from backend.models import Game, ReplayAnnotation, User
 from backend.persistence import read_replay
 from backend.replay import ReplayError, build_frames
@@ -75,17 +75,20 @@ def frames(game_id: str, db: SessionDep) -> dict[str, Any]:
 
 
 @router.get("/users/{user_id}/games")
-def user_games(user_id: str, db: SessionDep, page: int = 1, limit: int = 20
-               ) -> list[dict[str, Any]]:
+def user_games(user_id: str, db: SessionDep, viewer: OptionalUserDep, page: PageParam = 1,
+               limit: int = 20) -> list[dict[str, Any]]:
+    """A player's hands; the ones that are not public are listed for that player only."""
+    own = viewer is not None and viewer.id == user_id
     limit = max(1, min(100, limit))
     rows = db.scalars(select(Game).order_by(Game.created_at.desc()).limit(2000)).all()
-    mine = [g for g in rows if any(s and s.get("user_id") == user_id for s in g.seats)]
+    mine = [g for g in rows if (own or g.is_public)
+            and any(s and s.get("user_id") == user_id for s in g.seats)]
     start = (max(1, page) - 1) * limit
     return [game_out(g) for g in mine[start:start + limit]]
 
 
 class AnnotationIn(BaseModel):
-    seq: int = Field(ge=0)
+    seq: int = Field(ge=0, le=100_000)
     note: str = Field(min_length=1, max_length=500)
 
 

@@ -81,3 +81,57 @@ def test_refreshing_leaves_sign_in_attempts_alone(client):
     r = client.post("/api/v1/auth/login",
                     json={"email": "alice@example.com", "password": "secret1"})
     assert r.status_code == 200
+
+
+def test_email_case_does_not_matter(client):
+    """#10: the same address in another case is the same account."""
+    r = client.post("/api/v1/auth/register", json={
+        "username": "alice", "email": "Alice@Example.com", "password": "secret1"})
+    assert r.status_code == 201 and r.json()["user"]["email"] == "alice@example.com"
+    for email in ("alice@example.com", "ALICE@example.COM"):
+        r = client.post("/api/v1/auth/login", json={"email": email, "password": "secret1"})
+        assert r.status_code == 200, email
+    r = client.post("/api/v1/auth/register", json={
+        "username": "alice2", "email": "aLice@example.com", "password": "secret1"})
+    assert r.status_code == 409
+    guest = client.post("/api/v1/auth/guest").json()["token"]
+    r = client.post("/api/v1/auth/upgrade", headers=auth(guest), json={
+        "username": "alice3", "email": "ALICE@example.com", "password": "secret1"})
+    assert r.status_code == 409
+
+
+def test_accounts_stored_in_mixed_case_still_sign_in(client):
+    from backend.db import session_factory
+    from backend.models import User
+    from backend.security import hash_password
+
+    with session_factory()() as db:
+        for name, email, password in (("old1", "Bob@example.com", "first1"),
+                                      ("old2", "bob@example.com", "second2")):
+            db.add(User(username=name, email=email, password_hash=hash_password(password)))
+        db.commit()
+    for email, password, name in (("bob@example.com", "first1", "old1"),
+                                  ("BOB@example.com", "second2", "old2"),
+                                  ("Bob@example.com", "first1", "old1")):
+        r = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+        assert r.status_code == 200 and r.json()["user"]["username"] == name
+    r = client.post("/api/v1/auth/register", json={
+        "username": "bob3", "email": "BOB@example.com", "password": "secret1"})
+    assert r.status_code == 409
+
+
+def test_simultaneous_registration_is_a_conflict(client, monkeypatch):
+    register(client)
+    guest = client.post("/api/v1/auth/guest").json()["token"]
+    # both requests looked before either saved
+    monkeypatch.setattr("backend.routers.auth.name_or_email_taken", lambda *a, **k: False)
+    monkeypatch.setattr("backend.routers.profile.name_or_email_taken", lambda *a, **k: False)
+    body = {"username": "alice", "email": "alice@example.com", "password": "secret1"}
+    assert client.post("/api/v1/auth/register", json=body).status_code == 409
+    assert client.post("/api/v1/auth/upgrade", json=body, headers=auth(guest)).status_code == 409
+
+
+def test_long_passwords(client):
+    body = {"username": "long", "email": "long@example.com", "password": "密碼" * 20}  # 120 bytes
+    assert client.post("/api/v1/auth/register", json=body).status_code == 201
+    assert client.post("/api/v1/auth/login", json=body).status_code == 200

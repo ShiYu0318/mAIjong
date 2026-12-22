@@ -2,7 +2,8 @@ import time
 
 from backend import db as dbmod
 from backend.arena import run_arena_match
-from backend.models import Agent
+from backend.db import session_factory
+from backend.models import Agent, Game
 from tests.backend.conftest import auth, register
 from tests.backend.test_agents import EXAMPLES
 
@@ -167,3 +168,23 @@ def test_an_agent_whose_files_are_gone_sits_out(client, tmp_path, monkeypatch):
     assert r.status_code == 409 and r.json()["detail"] == "agent files missing"
     with dbmod.session_factory()() as db:
         assert aid not in {a.id for a in active_agents(db)}
+
+
+def test_out_of_range_ids_and_pages(client):
+    """#10: numbers the database cannot hold are a 4xx, not a crash."""
+    huge = "9" * 20
+    for path in ("leaderboard?season=abc", f"leaderboard?season={huge}", "leaderboard?season=-1",
+                 f"seasons/{huge}", f"seasons/-{huge}", "seasons/0"):
+        assert client.get(f"/api/v1/{path}").status_code == 404, path
+    for path in (f"agents?page={huge}", f"users/x/games?page={huge}"):
+        assert client.get(f"/api/v1/{path}").status_code == 422, path
+    assert client.get("/api/v1/agents?page=1000000").json() == []
+    assert client.get(f"/api/v1/agents?limit={huge}").status_code == 200
+    token, user = register(client)
+    with session_factory()() as db:
+        game = Game(round_wind=0, dealer_seq=0, seats=[], result={})
+        db.add(game)
+        db.commit()
+    r = client.post(f"/api/v1/games/{game.id}/annotations", headers=auth(token),
+                    json={"seq": int(huge), "note": "x"})
+    assert r.status_code == 422

@@ -57,3 +57,34 @@ def test_guided_game_sends_coach_notes(client):
     # enough structure for the client to word the note in English
     assert all(n["chosen"]["tile"] == n["tile"] and n["who"] and isinstance(n["human"], bool)
                for n in notes)
+
+
+def test_analyze_refuses_impossible_tiles(client):
+    """#10: melds that cannot exist are explained instead of analysed."""
+    hand = P("123m 456m 789m 11p 57s")  # 13 tiles with one meld
+    hand = [*hand, *P("東")]
+
+    def post(melds, flowers=()):
+        return client.post("/api/v1/tutor/analyze",
+                           json={"hand": hand, "melds": melds, "flowers": list(flowers)})
+
+    for tiles_, kind, text in (
+        ([99, 99, 99], "PON", "編號"), ([-1, -1, -1], "PON", "編號"), ([34, 34, 34], "PON", "編號"),
+        ([30, 30, 31], "PON", "相同"), ([5, 5, 5, 5], "PON", "張數"),
+        ([5, 5, 5], "AN_KONG", "張數"),
+        ([8, 9, 10], "CHI", "同花色"), ([27, 28, 29], "CHI", "同花色"),
+        ([25, 26, 27], "CHI", "同花色"),
+        ([1, 3, 5], "CHI", "同花色"), ([18, 18, 18], "PON", "最多 4 張"),
+    ):
+        r = post([{"type": kind, "tiles": tiles_}])
+        assert r.status_code == 422 and text in r.json()["detail"], (tiles_, kind, r.text)
+    assert "重複" in post([], [34, 34]).json()["detail"]
+    ok = post([{"type": "CHI", "tiles": [21, 19, 20]}])
+    assert ok.status_code == 200 and ok.json()["shanten"] >= 0
+
+
+def test_analyze_counts_tiles_already_in_melds(client):
+    # waiting on 6條 with three of them in an exposed pung: only one is left
+    r = client.post("/api/v1/tutor/analyze", json={
+        "hand": P("123m 456m 789m 57s 東東"), "melds": [{"type": "PON", "tiles": P("666s")}]})
+    assert r.status_code == 200 and r.json()["uke_ire"] == P("6s") and r.json()["uke_count"] == 1

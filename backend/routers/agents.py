@@ -8,27 +8,30 @@ against random opponents) and, if it passes, joins the arena at rating 1500.
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import logging
 import shutil
 import threading
 import zipfile
+import zlib
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, BinaryIO
 
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from sqlalchemy import func, select
 
 from backend.config import DATA_DIR
 from backend.db import session_factory
-from backend.deps import SessionDep, UserDep
-from backend.models import Agent, EloHistory, User
+from backend.deps import PageParam, SessionDep, UserDep
+from backend.models import Agent, EloHistory, User, new_id
+from backend.security_middleware import clean_text
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 log = logging.getLogger("maijong.agents")
 
-MAX_ZIP_BYTES = 200 * 1024 * 1024
+MAX_ZIP_BYTES = 200 * 1024 * 1024  # the upload itself, and again what it unpacks to
+MAX_TEXT_BYTES = 1024 * 1024  # manifest.json and requirements.txt are read into memory
 ALLOWED_FILES = {"agent.py", "manifest.json", "requirements.txt", "model.pt"}
 ALLOWED_REQUIREMENTS = {"torch", "numpy"}
 
@@ -47,30 +50,93 @@ def agent_out(a: Agent, owner: str | None = None) -> dict[str, Any]:
     }
 
 
-def _check_zip(raw: bytes) -> tuple[dict[str, Any], zipfile.ZipFile]:
-    if len(raw) > MAX_ZIP_BYTES:
+def _chunks(z: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> Iterator[bytes]:
+    """The unpacked file piece by piece, stopping at `limit`: declared sizes can lie."""
+    try:
+        with z.open(info) as src:
+            while chunk := src.read(1024 * 1024):
+                limit -= len(chunk)
+                if limit < 0:
+                    raise HTTPException(413, "submission larger than 200 MB")
+                yield chunk
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as e:
+        raise HTTPException(422, "the zip file is damaged") from e
+
+
+def _read_text(z: zipfile.ZipFile, name: str) -> str:
+    info = z.getinfo(name)
+    if info.file_size > MAX_TEXT_BYTES:
+        raise HTTPException(422, f"{name} is too large")
+    try:
+        return b"".join(_chunks(z, info, MAX_TEXT_BYTES)).decode()
+    except UnicodeDecodeError as e:
+        raise HTTPException(422, f"{name} is not UTF-8 text") from e
+
+
+def _read_manifest(z: zipfile.ZipFile) -> dict[str, Any]:
+    text = _read_text(z, "manifest.json")
+    try:
+        manifest = json.loads(text)
+        json.dumps(manifest, ensure_ascii=False).encode()  # lone surrogates cannot be stored
+    except (ValueError, RecursionError) as e:
+        raise HTTPException(422, "manifest.json is not valid JSON") from e
+    if not isinstance(manifest, dict) or \
+            not all(isinstance(manifest.get(k), str) and clean_text(manifest[k])
+                    for k in ("agent_class", "name")):
+        raise HTTPException(422, "manifest needs agent_class and name")
+    # only the author's own fields: "house" and the like are the platform's, and a house
+    # agent runs inside the server instead of the sandbox
+    keep = {k: clean_text(str(manifest[k]), 2000) for k in
+            ("agent_class", "name", "sdk_version", "model_path", "description")
+            if manifest.get(k) is not None}
+    return {**keep, "name": keep["name"][:100]}
+
+
+def _check_zip(file: BinaryIO) -> tuple[dict[str, Any], zipfile.ZipFile]:
+    if file.seek(0, 2) > MAX_ZIP_BYTES:
         raise HTTPException(413, "submission larger than 200 MB")
     try:
-        z = zipfile.ZipFile(io.BytesIO(raw))
-    except zipfile.BadZipFile as e:
+        z = zipfile.ZipFile(file)
+    except (zipfile.BadZipFile, NotImplementedError, ValueError) as e:
         raise HTTPException(422, "not a zip file") from e
-    names = set(z.namelist())
+    infos = z.infolist()
+    names = {i.filename for i in infos}
     if not {"agent.py", "manifest.json"} <= names:
         raise HTTPException(422, "submission needs agent.py and manifest.json")
     if names - ALLOWED_FILES:
         raise HTTPException(422, f"unexpected files: {sorted(names - ALLOWED_FILES)}")
-    try:
-        manifest = json.loads(z.read("manifest.json"))
-    except ValueError as e:
-        raise HTTPException(422, "manifest.json is not valid JSON") from e
-    if not isinstance(manifest.get("agent_class"), str) or not manifest.get("name"):
-        raise HTTPException(422, "manifest needs agent_class and name")
+    if len(infos) != len(names):
+        raise HTTPException(422, "the zip file is damaged")  # the same name twice
+    if any(i.flag_bits & 0x1 for i in infos):
+        raise HTTPException(422, "encrypted zip files are not supported")
+    if any(i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for i in infos):
+        # bzip2 and LZMA are unpacked without a bound on the memory they take
+        raise HTTPException(422, "the zip file must use normal (deflate) compression")
+    if sum(i.file_size for i in infos) > MAX_ZIP_BYTES:
+        raise HTTPException(413, "submission larger than 200 MB")
+    manifest = _read_manifest(z)
     if "requirements.txt" in names:
-        for line in z.read("requirements.txt").decode().splitlines():
+        for line in _read_text(z, "requirements.txt").splitlines():
             pkg = line.split("=")[0].split("<")[0].split(">")[0].strip().lower()
             if pkg and not pkg.startswith("#") and pkg not in ALLOWED_REQUIREMENTS:
                 raise HTTPException(422, f"requirement {pkg!r} is not allowed")
     return manifest, z
+
+
+def _unpack(z: zipfile.ZipFile, directory: Path) -> str | None:
+    """Write the files out, never more than the limit in total; returns model.pt's SHA-256."""
+    left = MAX_ZIP_BYTES
+    model: str | None = None
+    for info in z.infolist():
+        digest = hashlib.sha256()
+        with (directory / info.filename).open("wb") as out:
+            for chunk in _chunks(z, info, left):
+                left -= len(chunk)
+                digest.update(chunk)
+                out.write(chunk)
+        if info.filename == "model.pt":
+            model = digest.hexdigest()
+    return model
 
 
 def _validate_later(agent_id: str, directory: Path) -> None:
@@ -93,31 +159,34 @@ def _validate_later(agent_id: str, directory: Path) -> None:
 
 
 @router.post("/submit", status_code=status.HTTP_201_CREATED)
-async def submit(file: Annotated[UploadFile, File()], db: SessionDep, user: UserDep
-                 ) -> dict[str, Any]:
-    raw = await file.read()
-    manifest, z = _check_zip(raw)
-    name = str(manifest["name"])[:100]
+def submit(file: Annotated[UploadFile, File()], db: SessionDep, user: UserDep
+           ) -> dict[str, Any]:
+    # the upload is already spooled to disk; it is copied and unpacked in pieces
+    manifest, z = _check_zip(file.file)
+    agent_id = new_id()
+    directory = agents_dir() / agent_id
+    directory.mkdir(parents=True)
+    try:
+        sha256 = _unpack(z, directory)
+        file.file.seek(0)
+        with (directory / "submission.zip").open("wb") as out:
+            shutil.copyfileobj(file.file, out)
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    name = manifest["name"]
     version = (db.scalar(select(func.max(Agent.version)).where(
         Agent.owner_id == user.id, Agent.name == name)) or 0) + 1
-    agent = Agent(owner_id=user.id, name=name, version=version, manifest=manifest,
-                  status="PENDING")
+    agent = Agent(id=agent_id, owner_id=user.id, name=name, version=version, manifest=manifest,
+                  status="PENDING", model_sha256=sha256, submission_path=str(directory))
     db.add(agent)
-    db.flush()
-    directory = agents_dir() / agent.id
-    directory.mkdir(parents=True, exist_ok=True)
-    z.extractall(directory)
-    (directory / "submission.zip").write_bytes(raw)
-    model = directory / "model.pt"
-    agent.model_sha256 = hashlib.sha256(model.read_bytes()).hexdigest() if model.exists() else None
-    agent.submission_path = str(directory)
     db.commit()
     _validate_later(agent.id, directory)
     return agent_out(agent, user.username)
 
 
 @router.get("")
-def list_agents(db: SessionDep, page: int = 1, sort: str = "elo", status_: str = "ACTIVE",
+def list_agents(db: SessionDep, page: PageParam = 1, sort: str = "elo", status_: str = "ACTIVE",
                 limit: int = 50) -> list[dict[str, Any]]:
     order = Agent.elo.desc() if sort == "elo" else Agent.created_at.desc()
     q = select(Agent, User.username).join(User, User.id == Agent.owner_id, isouter=True)

@@ -74,6 +74,12 @@ const SERVER_ERRORS: Record<string, string> = {
   "manifest.json is not valid JSON": "manifest.json 不是正確的 JSON。",
   "manifest needs agent_class and name": "manifest.json 需要 agent_class 與 name 欄位。",
   "submission larger than 200 MB": "提交包超過 200 MB。",
+  "the zip file is damaged": "zip 檔已損壞。",
+  "encrypted zip files are not supported": "不支援加密的 zip。",
+  "the zip file must use normal (deflate) compression": "zip 請使用一般（deflate）壓縮。",
+  "requirements.txt is not UTF-8 text": "requirements.txt 不是 UTF-8 文字檔。",
+  "manifest.json is not UTF-8 text": "manifest.json 不是 UTF-8 文字檔。",
+  "unknown agent": "沒有這個代理程式可以模擬。",
   "try again": "請再試一次。",
 };
 
