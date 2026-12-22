@@ -66,6 +66,8 @@ export interface GameView {
   players: PlayerView[];
   you: number | null;
   result: HandResult | null;
+  /** which hand of the match this is, from 1 (live tables only, not replays) */
+  hand_no?: number;
 }
 
 export interface SeatInfo {
