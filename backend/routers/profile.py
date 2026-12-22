@@ -8,12 +8,18 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import or_, select
+from sqlalchemy import select
 
 from backend import progression
 from backend.deps import SessionDep, UserDep
 from backend.models import User
-from backend.routers.auth import AuthOut, user_out
+from backend.routers.auth import (
+    AuthOut,
+    commit_account,
+    name_or_email_taken,
+    normalise_email,
+    user_out,
+)
 from backend.security import create_access_token, hash_password
 
 router = APIRouter(tags=["profile"])
@@ -48,15 +54,14 @@ def upgrade(body: UpgradeIn, db: SessionDep, user: UserDep) -> AuthOut:
     """Turn a guest into a full account, keeping all progress."""
     if not user.is_guest:
         raise HTTPException(status.HTTP_409_CONFLICT, "already a registered account")
-    taken = db.scalar(select(User).where(
-        or_(User.username == body.username, User.email == body.email), User.id != user.id))
-    if taken:
+    email = normalise_email(body.email)
+    if name_or_email_taken(db, body.username, email, but=user.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "username or email already taken")
     user.username = body.username
-    user.email = body.email
+    user.email = email
     user.password_hash = hash_password(body.password)
     user.is_guest = False
-    db.commit()
+    commit_account(db)
     return AuthOut(token=create_access_token(user.id), user=user_out(user))
 
 

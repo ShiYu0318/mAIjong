@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Literal
 
@@ -34,10 +35,15 @@ def available_agents() -> list[str]:
 
 
 def _valid_spec(spec: str) -> bool:
-    if spec in BASE_AGENTS or spec.startswith("rule:"):
-        return True
-    name, _, path = spec.partition(":")
-    return name in ("ppo", "dqn", "sb3") and Path(path).exists()
+    name, _, arg = spec.partition(":")
+    if name == "rule" and arg:
+        try:
+            temperature = float(arg)
+        except ValueError:
+            return False
+        return math.isfinite(temperature) and 0 <= temperature <= 1000
+    # loading a checkpoint can run code, so only the ones listed here, never any path
+    return spec in available_agents()
 
 
 def job_out(j: TrainingJob) -> dict[str, Any]:
@@ -55,7 +61,7 @@ def agents() -> list[str]:
 class SimulateIn(BaseModel):
     seats: list[str] = Field(min_length=4, max_length=4)
     n_games: int = Field(200, ge=1, le=100_000)
-    seed: int = 0
+    seed: int = Field(0, ge=0, lt=2**53)  # exact in JSON
 
 
 def _create_job(db: SessionDep, user: OptionalUserDep, kind: str, config: dict[str, Any]
@@ -79,7 +85,7 @@ def simulate(body: SimulateIn, db: SessionDep, user: OptionalUserDep) -> dict[st
 class CompareIn(BaseModel):
     agents: list[str] = Field(min_length=2, max_length=4)
     n_games: int = Field(400, ge=4, le=100_000)
-    seed: int = 0
+    seed: int = Field(0, ge=0, lt=2**53)  # exact in JSON
 
 
 @router.post("/compare", status_code=status.HTTP_202_ACCEPTED)
@@ -112,6 +118,14 @@ def job(job_id: str, db: SessionDep) -> dict[str, Any]:
     return job_out(_job(db, job_id))
 
 
+def _is_checkpoint(path: str) -> bool:
+    try:
+        file = (runner.ROOT / path).resolve()  # training runs from ROOT
+        return file.is_file() and file.is_relative_to((runner.ROOT / "checkpoints").resolve())
+    except (OSError, ValueError):
+        return False
+
+
 class TrainIn(BaseModel):
     kind: Literal["ppo", "dqn", "bc", "sb3"]
     config: dict[str, Any] = Field(default_factory=dict)
@@ -121,6 +135,13 @@ class TrainIn(BaseModel):
 def start_training(body: TrainIn, db: SessionDep, user: OptionalUserDep) -> dict[str, str]:
     if body.kind == "bc" and not Path(str(body.config.get("data", ""))).exists():
         raise HTTPException(422, "BC needs config.data pointing to simulation records")
+    init = body.config.get("init")
+    if init and not _is_checkpoint(str(init)):
+        raise HTTPException(422, "config.init must be a file under checkpoints/")
+    try:
+        runner._train_args("check", body.kind, body.config)
+    except (TypeError, ValueError, OverflowError) as e:
+        raise HTTPException(422, "config values are not valid") from e
     if body.kind == "sb3" and body.config.get("bc_data") \
             and not Path(str(body.config["bc_data"])).exists():
         raise HTTPException(422, "config.bc_data does not exist")
@@ -184,14 +205,16 @@ def resume(job_id: str, db: SessionDep) -> dict[str, Any]:
 
 
 @router.get("/replays")
-def replays(db: SessionDep, agent: str | None = None, result: str | None = None,
-            min_tai: int = 0, tai_id: str | None = None, include_private: bool = False,
-            limit: int = 50) -> list[dict[str, Any]]:
-    """Replay explorer: filter finished hands by seat name/agent, outcome and tai."""
+def replays(db: SessionDep, user: OptionalUserDep, agent: str | None = None,
+            result: str | None = None, min_tai: int = 0, tai_id: str | None = None,
+            include_private: bool = False, limit: int = 50) -> list[dict[str, Any]]:
+    """Replay explorer: filter finished hands by seat name/agent, outcome and tai.
+    `include_private` adds the hands the caller played, never other people's."""
+    me = user.id if user and include_private else None
     rows = db.scalars(select(Game).order_by(Game.created_at.desc()).limit(5000)).all()
     out = []
     for g in rows:
-        if not include_private and not g.is_public:
+        if not g.is_public and not (me and any(s and s.get("user_id") == me for s in g.seats)):
             continue
         r = g.result or {}
         if result == "DRAW" and r.get("kind") != "DRAW":

@@ -392,6 +392,7 @@ export function ReplayExplorer() {
   }, []);
   return (
     <section>
+      <p className="mb-4 text-sm text-mist">{t("列出公開的牌局，以及你自己打過的牌局。")}</p>
       <form className="flex flex-wrap items-end gap-3 text-sm" onSubmit={(e) => { e.preventDefault(); search(); }}>
         <label className="flex flex-col text-mist">{t("座位名稱包含")}
           <input value={agent} onChange={(e) => setAgent(e.target.value)} placeholder={t("例如 高手")} className={`${field} text-ivory`} />

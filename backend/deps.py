@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from backend.db import get_session
 from backend.models import User
 from backend.security import TokenError, decode_token, outlived_upgrade
+
+# far past any real page; larger values overflow the database's integers
+PageParam = Annotated[int, Query(le=1_000_000)]
 
 SessionDep = Annotated[Session, Depends(get_session)]
 _bearer = HTTPBearer(auto_error=False)

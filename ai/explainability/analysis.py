@@ -11,7 +11,7 @@ from ai.explainability.candidate_scorer import best_tai_for_waits, score_all_dis
 from engine import tiles
 from engine.actions import ActionType
 from engine.game import GameState, Phase, acting_players, apply_action, get_legal_actions, new_game
-from engine.hand import Meld
+from engine.hand import Meld, MeldType
 from engine.shanten import discard_table, shanten, uke_ire
 
 
@@ -24,13 +24,38 @@ class HandInput:
     round_wind: int = 0
 
 
+def check_input(h: HandInput) -> HandInput:
+    """Reject tiles and melds that cannot exist at a table; melds come back sorted."""
+    melds = [Meld(m.type, tuple(sorted(m.tiles))) for m in h.melds]
+    used = [*h.concealed, *(t for m in melds for t in m.tiles)]
+    if any(not 0 <= t < 34 for t in used) or any(not 34 <= f < 42 for f in h.flowers):
+        raise ValueError("牌張編號不正確")
+    for m in melds:
+        if len(m.tiles) != (4 if m.is_kong else 3):
+            raise ValueError("副露的張數不正確")
+        low = m.base_tile
+        if m.type is not MeldType.CHI:
+            if len(set(m.tiles)) > 1:
+                raise ValueError("碰和槓必須是相同的牌")
+        elif m.tiles != (low, low + 1, low + 2) or tiles.is_honor(low + 2) \
+                or tiles.suit_of(low) != tiles.suit_of(low + 2):
+            raise ValueError("吃必須是同花色連續的三張牌")
+    if max(tiles.to_counts(used), default=0) > 4:
+        raise ValueError("同一張牌最多 4 張")
+    if len(set(h.flowers)) != len(h.flowers):
+        raise ValueError("花牌不能重複")
+    return HandInput(h.concealed, melds, h.flowers, h.seat_wind, h.round_wind)
+
+
 def analyze_hand(h: HandInput) -> dict[str, Any]:
     """Shanten, discard ranking (3n+2 hands) or waits with tai (3n+1 hands)."""
+    h = check_input(h)
     n_melds = len(h.melds)
     counts = tiles.to_counts(h.concealed)
     size = len(h.concealed)
+    used = tiles.to_counts([*h.concealed, *(t for m in h.melds for t in m.tiles)])
     need = 3 * (5 - n_melds)
-    if size not in (need + 1, need + 2) or max(counts, default=0) > 4:
+    if size not in (need + 1, need + 2):
         raise ValueError(f"手牌應有 {need + 1} 或 {need + 2} 張（目前 {size} 張）")
     out: dict[str, Any] = {"tiles": size, "melds": n_melds}
     if size == need + 2:
@@ -38,7 +63,7 @@ def analyze_hand(h: HandInput) -> dict[str, Any]:
         table = discard_table(counts, n_melds)
         ranked = []
         for t, (sh, uke) in table.items():
-            live = sum(4 - counts[u] + (1 if u == t else 0) for u in uke)
+            live = sum(4 - used[u] + (1 if u == t else 0) for u in uke)
             entry: dict[str, Any] = {"tile": t, "name": tiles.name(t), "shanten_after": sh,
                                      "uke_ire": uke, "uke_count": live}
             if sh == 0:
@@ -55,7 +80,7 @@ def analyze_hand(h: HandInput) -> dict[str, Any]:
         out["shanten"] = sh
         uke = uke_ire(counts, n_melds)
         out["uke_ire"] = uke
-        out["uke_count"] = sum(4 - counts[u] for u in uke)
+        out["uke_count"] = sum(4 - used[u] for u in uke)
         if sh == 0:
             out["waits"] = [
                 {"tile": w, "name": tiles.name(w),

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from backend.deps import SessionDep, UserDep
 from backend.models import User
@@ -43,25 +45,45 @@ def user_out(u: User) -> UserOut:
     )
 
 
+def normalise_email(email: str) -> str:
+    return email.strip().lower()
+
+
+def name_or_email_taken(db: Session, username: str, email: str, but: str | None = None) -> bool:
+    """`email` is normalised; accounts from before that may be stored in mixed case."""
+    q = select(User.id).where(or_(User.username == username, func.lower(User.email) == email))
+    return db.scalar(q.where(User.id != but) if but else q) is not None
+
+
+def commit_account(db: Session) -> None:
+    try:
+        db.commit()
+    except IntegrityError as e:  # the same name or email was registered at the same moment
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "username or email already taken") from e
+
+
 @router.post("/register", response_model=AuthOut, status_code=status.HTTP_201_CREATED)
 def register(body: RegisterIn, db: SessionDep) -> AuthOut:
-    exists = db.scalar(
-        select(User).where(or_(User.username == body.username, User.email == body.email))
-    )
-    if exists:
+    email = normalise_email(body.email)
+    if name_or_email_taken(db, body.username, email):
         raise HTTPException(status.HTTP_409_CONFLICT, "username or email already taken")
-    user = User(username=body.username, email=body.email,
+    user = User(username=body.username, email=email,
                 password_hash=hash_password(body.password))
     db.add(user)
-    db.commit()
+    commit_account(db)
     return AuthOut(token=create_access_token(user.id), user=user_out(user))
 
 
 @router.post("/login", response_model=AuthOut)
 def login(body: LoginIn, db: SessionDep) -> AuthOut:
-    user = db.scalar(select(User).where(User.email == body.email))
-    if user is None or user.password_hash is None or \
-            not verify_password(body.password, user.password_hash):
+    # accounts from before addresses were normalised may differ only by case: the one spelled
+    # as typed comes first, then whichever the password fits
+    rows = db.scalars(select(User).where(or_(
+        User.email == body.email, func.lower(User.email) == normalise_email(body.email)))).all()
+    user = next((u for u in sorted(rows, key=lambda u: u.email != body.email)
+                 if verify_password(body.password, u.password_hash)), None)
+    if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong email or password")
     return AuthOut(token=create_access_token(user.id), user=user_out(user))
 
