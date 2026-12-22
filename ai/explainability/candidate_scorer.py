@@ -11,7 +11,7 @@ from engine import tiles
 from engine.actions import Action, ActionType
 from engine.game import GameState, Phase, get_legal_actions
 from engine.hand import Meld
-from engine.score import WinContext, score_hand
+from engine.score import ScoringRules, WinContext, score_hand
 from engine.shanten import discard_table
 
 
@@ -34,7 +34,8 @@ class CandidateScore:
 
 
 def best_tai_for_waits(concealed: list[int], melds: list[Meld], flowers: list[int],
-                       seat_wind: int, round_wind: int, waits: list[int]) -> int | None:
+                       seat_wind: int, round_wind: int, waits: list[int],
+                       rules: ScoringRules | None = None) -> int | None:
     """Highest hand tai among the waiting tiles (won on a discard, dealer tai excluded)."""
     best: int | None = None
     for w in waits:
@@ -43,7 +44,7 @@ def best_tai_for_waits(concealed: list[int], melds: list[Meld], flowers: list[in
             concealed=tuple(sorted([*concealed, w])), melds=tuple(melds),
             flowers=tuple(flowers), win_tile=w, loser=1, tile_from_other=True,
         )
-        tai = score_hand(ctx).tai
+        tai = score_hand(ctx, rules).tai
         best = tai if best is None else max(best, tai)
     return best
 
@@ -76,7 +77,8 @@ def score_all_discards(state: GameState, seat: int, agent: RuleAgent | None = No
             hand = list(state.hands[seat])
             hand.remove(t)
             best_tai = best_tai_for_waits(hand, state.melds[seat], state.flowers[seat],
-                                          state.seat_wind(seat), state.round_wind, waits)
+                                          state.seat_wind(seat), state.round_wind, waits,
+                                          state.rules)
         out.append(CandidateScore(
             tile=t, shanten_after=sh, uke_ire=uke, uke_count=live,
             danger=round(tile_danger(state, seat, t, seen), 3),

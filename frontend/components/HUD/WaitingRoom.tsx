@@ -9,6 +9,7 @@ import { rooms } from "@/lib/api";
 import { localName, useT } from "@/lib/i18n";
 import type { RoomInfo } from "@/lib/protocol";
 import { sfx } from "@/lib/sfx";
+import { TAI_RULES, taiRulesSummary } from "@/lib/taiRules";
 
 const LEVEL = ["", "初學", "入門", "普通", "進階", "高手"];
 
@@ -71,6 +72,7 @@ export function WaitingRoom({ room, seat, onLeave }: {
   }, [copied]);
   const link = typeof window !== "undefined" ? window.location.href : "";
   const quick = room.type === "QUICK";
+  const taiList = taiRulesSummary(room.config.tai_rules);
   // a table without a host account can be started by anyone sitting at it
   const canStart = quick || room.host_id === null
     || (seat !== null && room.seats[seat]?.user_id === room.host_id);
@@ -101,6 +103,11 @@ export function WaitingRoom({ room, seat, onLeave }: {
             <div className="h-full rounded-full bg-gradient-to-r from-gold to-amber transition-[width] duration-500"
               style={{ width: `${Math.min(100, (left / 30) * 100)}%` }} />
           </div>
+        )}
+        {taiList && (
+          <p className="mt-2 font-bold text-gold">
+            {t("台數規則：{name}（{list}）", { name: t(TAI_RULES[room.config.tai_rules!].label), list: taiList })}
+          </p>
         )}
         {!quick && <div className="mt-6 flex flex-wrap items-center gap-4">
           <span className="tabular rounded-2xl bg-black/30 px-5 py-2 font-display text-5xl font-black tracking-[0.18em] text-gold">

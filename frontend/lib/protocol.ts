@@ -1,4 +1,5 @@
 /** Wire types mirroring backend/ws/view.py and backend/ws/hub.py. */
+import type { TaiRules } from "@/lib/taiRules";
 
 export type ActionType =
   | "DISCARD" | "KONG" | "PON" | "CHI_LOW" | "CHI_MID" | "CHI_HIGH" | "HU" | "PASS" | "TING";
@@ -97,6 +98,8 @@ export interface RoomInfo {
     base_points: number;
     tai_points: number;
     tai_cap: number | null;
+    /** regional tai table; missing on servers from before it existed */
+    tai_rules?: TaiRules;
     bot_levels: (number | null)[];
   };
   match: {

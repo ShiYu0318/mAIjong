@@ -70,6 +70,7 @@ class RoomConfig:
     base_points: int = 100
     tai_points: int = 50
     tai_cap: int | None = None
+    tai_rules: str = "gamesofa"  # engine.score.TAI_PRESETS
     bot_levels: list[int | None] = field(default_factory=lambda: [None, None, None, None])
     bot_delay: float = 0.6
     next_hand_delay: float = 4.0
@@ -254,7 +255,7 @@ class Room:
             "config": {
                 "time_limit": cfg.time_limit, "rounds": cfg.rounds,
                 "base_points": cfg.base_points, "tai_points": cfg.tai_points,
-                "tai_cap": cfg.tai_cap, "bot_levels": cfg.bot_levels,
+                "tai_cap": cfg.tai_cap, "tai_rules": cfg.tai_rules, "bot_levels": cfg.bot_levels,
             },
             "match": None if self.match is None else {
                 "dealer": self.match.dealer, "dealer_streak": self.match.dealer_streak,
@@ -353,7 +354,8 @@ class Room:
         cfg = self.config
         self.match = new_match(
             first_dealer=self.rng.randrange(4), rounds=cfg.rounds,
-            rules=ScoringRules(cfg.base_points, cfg.tai_points, cfg.tai_cap),
+            rules=ScoringRules.preset(cfg.tai_rules, cfg.base_points, cfg.tai_points,
+                                      cfg.tai_cap),
         )
         self.status = "IN_GAME"
         await self._broadcast("ROOM_STATE", self.public())

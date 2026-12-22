@@ -71,8 +71,7 @@ def save_hand(
         "seats": seats, "result": s.result, "actions": actions or [],
         # practice hands start from a self-play position, not a fresh deal
         **({"scenario": dict(scenario)} if scenario else {}),
-        "rules": {"base_points": s.rules.base_points, "tai_points": s.rules.tai_points,
-                  "tai_cap": s.rules.tai_cap},
+        "rules": s.rules.to_dict(),
         "ruleset": s.ruleset,
         "scores_before": [s.scores[i] - (s.result.get("payments") or [0] * 4)[i]
                           for i in range(4)],

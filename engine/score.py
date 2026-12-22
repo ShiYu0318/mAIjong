@@ -50,11 +50,37 @@ class FlowerWin(StrEnum):
     ROB_DREW_EIGHTH = "ROB_DREW_EIGHTH"  # 七搶一(2)：winner held 6, drew the 8th, robbed 1
 
 
+# Values that differ by region (README). Everything not listed keeps the default, the
+# published 神來也 table, which AI training and rated play always use.
+TAI_PRESETS: dict[str, dict[str, int]] = {
+    "gamesofa": {},
+    "south": {"T17": 16, "T23": 16},
+    "north": {"T15": 16, "T23": 16},
+    "classic": {"T15": 16, "T17": 16, "T23": 16, "T24": 12, "T26": 16, "T27": 6},
+}
+
+
 @dataclass(frozen=True, slots=True)
 class ScoringRules:
     base_points: int = 100
     tai_points: int = 50
     tai_cap: int | None = None
+    tai: tuple[tuple[str, int], ...] = ()  # (tai id, value) where it differs from the default
+
+    def __post_init__(self) -> None:  # stored rules come back from JSON as lists
+        object.__setattr__(self, "tai", tuple((str(k), int(v)) for k, v in self.tai))
+
+    @staticmethod
+    def preset(name: str, base_points: int = 100, tai_points: int = 50,
+               tai_cap: int | None = None) -> ScoringRules:
+        return ScoringRules(base_points, tai_points, tai_cap, tuple(TAI_PRESETS[name].items()))
+
+    def to_dict(self) -> dict[str, object]:
+        out: dict[str, object] = {"base_points": self.base_points, "tai_points": self.tai_points,
+                                  "tai_cap": self.tai_cap}
+        if self.tai:
+            out["tai"] = [list(x) for x in self.tai]
+        return out
 
 
 @dataclass(frozen=True)
@@ -139,7 +165,7 @@ def _suit_profile(all_tiles: list[int]) -> tuple[set[int], bool]:
 
 
 def _score_decomposition(
-    ctx: WinContext, d: Decomposition, single_wait: bool
+    ctx: WinContext, d: Decomposition, single_wait: bool, values: dict[str, int]
 ) -> list[TaiItem]:
     assert ctx.win_tile is not None
     win = ctx.win_tile
@@ -261,13 +287,15 @@ def _score_decomposition(
         if ctx.last_tile:
             items.append(item("T38", 1))
 
+        if values:
+            items = [TaiItem(i.id, values.get(i.id, i.tai)) for i in items]
         if best is None or sum(i.tai for i in items) > sum(i.tai for i in best):
             best = items
     assert best is not None
     return best
 
 
-def score_hand(ctx: WinContext) -> HandScore:
+def score_hand(ctx: WinContext, rules: ScoringRules | None = None) -> HandScore:
     """Best tai interpretation of the winning hand (dealer tai excluded)."""
     items: list[TaiItem] = []
     complete = False
@@ -280,7 +308,8 @@ def score_hand(ctx: WinContext) -> HandScore:
             before = list(counts)
             before[ctx.win_tile] -= 1
             single = waiting_tiles(before, n_melds) == [ctx.win_tile]
-            candidates = [_score_decomposition(ctx, d, single) for d in ds]
+            values = dict(rules.tai) if rules else {}
+            candidates = [_score_decomposition(ctx, d, single, values) for d in ds]
             items = max(candidates, key=lambda its: sum(i.tai for i in its))
 
     if ctx.flower_win is None:
@@ -303,7 +332,7 @@ def _apply_cap(tai: int, rules: ScoringRules) -> int:
 def settle(ctx: WinContext, rules: ScoringRules | None = None) -> Settlement:
     """Score a win and compute everyone's payment (positive = receives)."""
     rules = rules or ScoringRules()
-    score = score_hand(ctx)
+    score = score_hand(ctx, rules)
     d_tai = dealer_tai(ctx.dealer_streak)
     others = [p for p in range(4) if p != ctx.winner]
     hand_tai = score.tai
