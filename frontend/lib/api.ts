@@ -1,5 +1,6 @@
 import { translate } from "./i18n";
 import type { RoomInfo } from "./protocol";
+import type { TaiRules } from "./taiRules";
 
 /** Backend base URL. Without NEXT_PUBLIC_API_URL the page talks to port 8000 on whatever host
  * served it, so opening the dev server by LAN address (or from a phone) still works. */
@@ -126,6 +127,7 @@ export interface RoomConfigInput {
   rounds: number;
   base_points: number;
   tai_points: number;
+  tai_rules: TaiRules;
   bot_levels: (number | null)[];
   tutor: boolean;
 }

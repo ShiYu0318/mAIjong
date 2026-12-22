@@ -34,6 +34,7 @@ class ConfigIn(BaseModel):
     base_points: int = Field(100, ge=0)
     tai_points: int = Field(50, ge=0)
     tai_cap: int | None = Field(None, ge=1)
+    tai_rules: Literal["gamesofa", "south", "north", "classic"] = "gamesofa"
     bot_levels: list[int | None] = Field(default_factory=lambda: _no_bots())
     bot_delay: float = Field(0.6, ge=0, le=5)
     next_hand_delay: float = Field(4.0, ge=0, le=30)

@@ -10,8 +10,10 @@ from sqlalchemy import select
 
 from backend import db as dbmod
 from backend.models import Game
+from backend.persistence import read_replay
 from backend.replay_check import verify_game, verify_pending
 from backend.storage import get_storage
+from engine.score import ScoringRules
 from tests.backend.conftest import auth, register
 from tests.backend.test_rooms_ws import create, play_until_game_end
 
@@ -37,6 +39,22 @@ def test_every_saved_hand_is_verified(client):
     games = _games(4)
     assert len(games) >= 4
     assert all(g.replay_verified is True for g in games)
+
+
+def test_regional_tai_rules_reach_the_table_and_its_replays(client):
+    room = create(client, [None, 1, 3, 3], tai_rules="classic")
+    assert room["room"]["config"]["tai_rules"] == "classic"
+    j = client.post(f"/api/v1/rooms/{room['room_id']}/join", json={}).json()
+    with client.websocket_connect(f"/ws/game/{room['room_id']}?token={j['ws_token']}") as ws:
+        ws.receive_json()
+        client.post(f"/api/v1/rooms/{room['room_id']}/start")
+        play_until_game_end(ws, j["seat"], [])
+    games = _games(4)
+    assert all(g.replay_verified is True for g in games)
+    meta = read_replay(games[0].id)[0]
+    assert ScoringRules(**meta["rules"]) == ScoringRules.preset("classic")
+    r = client.post("/api/v1/rooms", json={"config": {"tai_rules": "mars"}})
+    assert r.status_code == 422
 
 
 def test_tampered_replay_fails_and_sweep_counts_it(client):
