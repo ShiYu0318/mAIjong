@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { SeatBubbles } from "@/components/Board/SeatBubbles";
 import { Avatar } from "@/components/Game/Avatar";
 import { TABLE_CLOTHS } from "@/lib/cosmetics";
 import { splitLevel, useT } from "@/lib/i18n";
@@ -209,6 +210,7 @@ export function TableHud({ g, view, names, timeLimit = null }: {
           </Abs>
         ) : null;
       })}
+      <SeatBubbles g={g} me={me} names={names} />
     </div>
   );
 }

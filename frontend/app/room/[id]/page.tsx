@@ -10,16 +10,16 @@ import { CoachNote } from "@/components/HUD/CoachNote";
 import { ScenarioBanner, ScenarioFeedback } from "@/components/HUD/ScenarioPanel";
 import { HintPanel } from "@/components/HUD/HintPanel";
 import { ResultOverlay } from "@/components/HUD/ResultOverlay";
-import { SidePanel, SideSheet } from "@/components/HUD/SidePanel";
+import { SidePanel } from "@/components/HUD/SidePanel";
+import { AutoPlay } from "@/components/HUD/AutoPlay";
+import { TableTools } from "@/components/HUD/TableTools";
 import { HandList, TableAnnouncer, useTableKeys } from "@/components/HUD/TableAccess";
 import { TableFelt, TableHud, useTableLayout } from "@/components/Board/TableOverlay";
-import { SoundToggle } from "@/components/Game/SoundToggle";
 import { GameButton } from "@/components/Game/GameButton";
 import { WaitingRoom } from "@/components/HUD/WaitingRoom";
 import { ApiError, clearTicket, loadTicket, rooms, saveTicket } from "@/lib/api";
 import { MissingState } from "@/components/Game/MissingState";
 import type { RoomInfo } from "@/lib/protocol";
-import { LocaleToggle } from "@/components/I18n/LocaleToggle";
 import { localName, translate, useT } from "@/lib/i18n";
 import { windName } from "@/lib/tiles";
 import { besideMyPanel } from "@/lib/tableLayout";
@@ -145,7 +145,7 @@ export default function RoomPage() {
         <p className="max-w-xs text-mist">{t("將手機轉成橫向，完整查看四家牌面與手牌。")}</p>
         <Link href="/" className="mt-4 text-gold underline">{t("回大廳")}</Link>
       </div>
-      <header className="flex items-center gap-3 border-b border-white/10 bg-black/25 px-3 py-2 text-sm whitespace-nowrap backdrop-blur short:py-0.5 sm:gap-4 sm:px-4">
+      <header className="relative z-30 flex items-center gap-3 border-b border-white/10 bg-black/25 px-3 py-2 text-sm whitespace-nowrap backdrop-blur short:py-0.5 sm:gap-4 sm:px-4">
         <Link href="/" className="font-display text-xl font-black text-gold">{t("麥醬")}</Link>
         <span className="text-mist"><span className="hidden sm:inline">{t("房間")} </span><span className="tabular text-ivory">{room.code}</span></span>
         {view && (
@@ -154,8 +154,8 @@ export default function RoomPage() {
             {view.dealer_streak > 0 && <span className="ml-1 text-gold">{t("連 {n}", { n: view.dealer_streak })}</span>}
           </span>
         )}
-        {STATUS_TEXT[status] && <span className="text-zhong">{t(STATUS_TEXT[status])}</span>}
-        <div className="ml-auto flex items-center gap-3"><SideSheet names={names} /><SoundToggle /><LocaleToggle /></div>
+        {STATUS_TEXT[status] && <span className="min-w-0 truncate text-zhong">{t(STATUS_TEXT[status])}</span>}
+        <TableTools names={names} />
       </header>
       <div className="flex min-h-0 flex-1">
         <section ref={tableRef} className="relative min-w-0 flex-1 overflow-hidden">
@@ -164,6 +164,7 @@ export default function RoomPage() {
           {layout && view && (
             <TableHud g={layout} view={view} names={names} timeLimit={room.config.time_limit} />
           )}
+          {layout && <AutoPlay g={layout} />}
           <HandList />
           <TableAnnouncer />
           {/* two strips beside our own panel, so neither help text nor buttons cover it */}

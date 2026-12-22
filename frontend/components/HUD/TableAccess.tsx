@@ -183,7 +183,7 @@ export function HandList() {
     <section ref={root} data-hand-list aria-label={t("你的手牌")}
       className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:top-2 focus-within:left-2 focus-within:z-30 focus-within:max-w-[90%] focus-within:rounded-md focus-within:bg-felt-deep focus-within:p-3 focus-within:shadow-lg">
       <p className="mb-2 text-sm text-mist">
-        {t("鍵盤：← → 選牌、Enter 打出、T 打出並聽牌、H 胡、P 碰、K 槓、C 吃、X 過、? 提示")}
+        {t("鍵盤：← → 選牌、Enter 打出、T 打出並聽牌、H 胡、P 碰、K 槓、C 吃、X 過、? 提示、B 台數表")}
       </p>
       <ul className="flex flex-wrap gap-1">
         {order.map((tile, i) => {
