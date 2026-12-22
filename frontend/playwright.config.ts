@@ -16,6 +16,7 @@ export default defineConfig({
         DATABASE_URL: "sqlite:///data/e2e.db",
         REPLAY_DIR: "data/e2e-replays",
         CORS_ORIGINS: `http://localhost:${WEB_PORT}`,
+        RATE_LIMIT_AUTH_PER_MIN: "1000",  // every test is a new guest from the same address
       },
       reuseExistingServer: false,
       timeout: 60_000,
