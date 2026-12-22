@@ -139,6 +139,11 @@ class Room:
         self.match_end_hook: Any = None
         self.store: RoomStore = NullStore()
         self.hand_seed: int | None = None  # seed of the current hand (for recovery)
+        self.hand_no = 0  # which hand of the match is on the table, also while its result shows
+        # how the hand on the table ended, for players who connect during the result
+        self.hand_end: tuple[str, dict[str, Any]] | None = None
+        self.hand_saved = False
+        self.next_hand_at: float | None = None
         self.hand_started_at: float | None = None  # wall clock, for games.result duration_s
         self.quick_ratings: list[float] = []  # ratings of people who joined a quick match
         self.touched_at = time.time()  # last arrival, departure or end: idle rooms expire
@@ -227,6 +232,7 @@ class Room:
                                                 "room": self.public()})
                 if reconnect:
                     await self._broadcast("PLAYER_RECONNECTED", {"seat": seat})
+            # still under the lock, so the next hand cannot start halfway through the sync
             await self._sync_one(seat, ws)
 
     async def disconnect(self, seat: int | None, ws: Socket) -> None:
@@ -315,6 +321,8 @@ class Room:
         else:
             self.hand_seed = self.rng.randrange(2**62)
             self.game = start_hand(self.match, seed=self.hand_seed)
+        self.hand_no = self.match.hands_played + 1
+        self.hand_end, self.hand_saved, self.next_hand_at = None, False, None
         self.decisions = {}
         self.actions = []
         self.hand_started_at = time.time()
@@ -461,7 +469,7 @@ class Room:
             await self._hand_finished()
             return
         for target, seat in self._audience():
-            await self._send(target, "STATE_UPDATE", masked_state(g, seat))
+            await self._send(target, "STATE_UPDATE", self._view(g, seat))
         await self._publish_view()
         self._persist()
         self._arm_deadline()  # before the requests go out, so they carry the deadline
@@ -470,6 +478,9 @@ class Room:
             if st is not None and not st.bot_controlled:
                 await self._send_seat(seat, "ACTION_REQUEST", self._request(seat))
         self._schedule_actors()
+
+    def _view(self, g: GameState, seat: int | None) -> dict[str, Any]:
+        return {**masked_state(g, seat), "hand_no": self.hand_no}
 
     def _request(self, seat: int) -> dict[str, Any]:
         assert self.game is not None
@@ -580,8 +591,8 @@ class Room:
         result = g.result
         METRICS.hand_finished(str(result["kind"]))
         if result["kind"] == "HU":
-            await self._broadcast("WIN_DECLARED", {
-                "winner": result["winner"], "loser": result.get("loser"),
+            self.hand_end = ("WIN_DECLARED", {
+                "game_id": g.game_id, "winner": result["winner"], "loser": result.get("loser"),
                 "hand": result["hand"], "melds": result["melds"], "flowers": result["flowers"],
                 "win_tile": result["win_tile"], "self_draw": result["self_draw"],
                 "flower_win": result["flower_win"],
@@ -589,9 +600,10 @@ class Room:
                 "tai_by_payer": result["tai_by_payer"], "payments": result["payments"],
             })
         else:
-            await self._broadcast("ROUND_DRAW", draw_summary(g))
+            self.hand_end = ("ROUND_DRAW", {"game_id": g.game_id, **draw_summary(g)})
+        await self._broadcast(*self.hand_end)
         for target, seat in self._audience():
-            await self._send(target, "STATE_UPDATE", masked_state(g, seat))
+            await self._send(target, "STATE_UPDATE", self._view(g, seat))
         await self._publish_view()
         if self.save_hook is not None:
             seats = [s.public() if s else None for s in self.seats]
@@ -604,6 +616,7 @@ class Room:
             except Exception:  # persistence must not break play
                 log.exception("failed to save hand %s", g.game_id)
             else:  # the result screen links to the replay only once it can be opened
+                self.hand_saved = True
                 await self._broadcast("HAND_SAVED", {"game_id": g.game_id})
         self.match = finish_hand(m, g)
         if self.scenario is not None:
@@ -622,9 +635,7 @@ class Room:
             self.status = "GAME_END"
             self.touched_at = time.time()
             METRICS.match_finished()
-            await self._broadcast("GAME_END", {
-                "final_scores": self.match.scores, "ranks": ranks(self.match.scores),
-            })
+            await self._broadcast("GAME_END", self._final())
             if self.match_end_hook is not None:
                 try:
                     await asyncio.to_thread(self.match_end_hook, self, list(self.match.scores))
@@ -636,6 +647,14 @@ class Room:
         self.status = "ROUND_END"
         self._persist()
         await self._broadcast("NEXT_HAND_IN", {"seconds": self.config.next_hand_delay})
+        self._schedule_next_hand()
+
+    def _final(self) -> dict[str, Any]:
+        assert self.match is not None
+        return {"final_scores": self.match.scores, "ranks": ranks(self.match.scores)}
+
+    def _schedule_next_hand(self) -> None:
+        self.next_hand_at = time.time() + self.config.next_hand_delay
         self._spawn(self._next_hand_later(self.version))
 
     async def _next_hand_later(self, version: int) -> None:
@@ -695,7 +714,7 @@ class Room:
     async def _publish_view(self) -> None:
         if not self._shared or self.game is None:
             return
-        view = masked_state(self.game, None)
+        view = self._view(self.game, None)
         try:
             await self.store.set_view(self.id, view)
             await self.store.publish(self.id, {"type": "STATE_UPDATE", "payload": view})
@@ -768,6 +787,7 @@ class Room:
                 g, _ = apply_action(g, seat, decode_action(aid))
             self.game = g
             self.actions = [list(a) for a in snap["actions"]]
+            self.hand_no = self.match.hands_played + 1
         self.version += 1
 
     async def resume(self) -> None:
@@ -777,7 +797,7 @@ class Room:
                 if st is not None and st.disconnected_at is not None:
                     self._spawn(self._takeover_after_grace(st.index, st.disconnected_at))
             if self.status == "ROUND_END":
-                self._spawn(self._next_hand_later(self.version))
+                self._schedule_next_hand()
             elif self.status == "IN_GAME" and self.game is not None:
                 if self.game.phase is Phase.ENDED:
                     await self._hand_finished()
@@ -797,9 +817,26 @@ class Room:
         for t in targets:
             await self._send(t, "ROOM_STATE", self.public())
             if self.game is not None:
-                await self._send(t, "STATE_UPDATE", masked_state(self.game, seat))
+                await self._send(t, "STATE_UPDATE", self._view(self.game, seat))
                 if seat is not None and seat in acting_players(self.game):
                     await self._send(t, "ACTION_REQUEST", self._request(seat))
+            await self._send_hand_end(t)
+
+    async def _send_hand_end(self, ws: Socket) -> None:
+        """How the hand ended, for someone who (re)connects while its result is up. Rewards
+        are left out: they were granted, and shown, once. After a restart between two hands
+        the result is unknown and only the countdown is sent."""
+        if self.status not in ("ROUND_END", "GAME_END"):
+            return
+        if self.hand_end is not None:
+            await self._send(ws, *self.hand_end)
+        if self.hand_saved and self.game is not None:
+            await self._send(ws, "HAND_SAVED", {"game_id": self.game.game_id})
+        if self.status == "GAME_END":
+            await self._send(ws, "GAME_END", self._final())
+        elif self.next_hand_at is not None:
+            await self._send(ws, "NEXT_HAND_IN", {
+                "seconds": max(0.0, round(self.next_hand_at - time.time(), 2))})
 
     def _close_agents(self) -> None:
         for st in self.seats:

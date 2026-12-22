@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 test("create a table with AI seats and play several turns", async ({ page }) => {
   await page.goto("/");
@@ -386,3 +386,63 @@ for (const width of [390, 1280]) {
     expect(overflow).toBeLessThanOrEqual(1);
   });
 }
+
+/** Seat this browser at a table made over the API (for settings the lobby does not offer). */
+async function sitAt(page: Page, config: object) {
+  await page.goto("/");
+  const { room_id } = await (await page.request.post(`${API}/rooms`, { data: { type: "PRIVATE", config } })).json();
+  const j = await (await page.request.post(`${API}/rooms/${room_id}/join`, { data: {} })).json();
+  await page.evaluate(([id, ticket]) => localStorage.setItem(`maijong.ticket.${id}`, ticket),
+    [room_id, JSON.stringify({ seat: j.seat, token: j.ws_token })]);
+  await page.goto(`/room/${room_id}`);
+  await page.getByRole("button", { name: "開始", exact: true }).click();
+}
+
+/** Pass and discard until the hand is over; returns the result dialog. */
+async function playToResult(page: Page) {
+  const result = page.getByRole("dialog", { name: "本手結果" });
+  while (!(await result.isVisible())) {
+    const pass = page.getByRole("button", { name: "過", exact: true });
+    if (await pass.isVisible()) await pass.click().catch(() => {});
+    else if (await page.getByRole("button", { name: "提示", exact: true }).isVisible()) {
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Enter");
+    }
+    await page.waitForTimeout(100);
+  }
+  return result;
+}
+
+test("reloading while a result is up brings it back with the same hand number", async ({ page }) => {
+  test.setTimeout(240_000);
+  await sitAt(page, { bot_levels: [null, 3, 3, 3], bot_delay: 0, time_limit: null, next_hand_delay: 30 });
+  const result = await playToResult(page);
+  await expect(page.getByText(/下一手 \d+ 秒後開始/)).toBeVisible();
+  await page.reload();
+  await expect(result).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/下一手 \d+ 秒後開始/)).toBeVisible();
+  await expect(page.locator("header").first()).toContainText("第 1 手");
+  await page.getByRole("button", { name: "看牌桌" }).click();
+  await expect(result).toBeHidden();
+});
+
+test("a result does not cover the next hand when its start was missed", async ({ page }) => {
+  test.setTimeout(240_000);
+  let offline = false;
+  let drop = () => {};
+  await page.routeWebSocket(/\/ws\/game\//, (ws) => {
+    if (offline) return void ws.close();
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => { if (!offline) ws.send(m); });
+    drop = () => void ws.close({ code: 1001 });
+  });
+  await sitAt(page, { bot_levels: [null, 3, 3, 3], bot_delay: 0, time_limit: null, next_hand_delay: 3 });
+  const result = await playToResult(page);
+  offline = true;
+  drop();
+  await page.waitForTimeout(5000);  // the next hand starts meanwhile
+  offline = false;
+  await expect(result).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator("header").first()).toContainText("第 2 手");
+});

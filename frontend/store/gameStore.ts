@@ -71,6 +71,8 @@ interface GameState {
   chat: ChatLine[];
   win: WinPayload | null;
   drawn: boolean;
+  /** the hand whose result was last put up: the server repeats a result on every resync */
+  resultOf: string | null;
   /** ROUND_DRAW details: who was ready and who had declared */
   drawInfo: { tenpai: boolean[]; declared: boolean[] } | null;
   /** epoch ms when the next hand starts (NEXT_HAND_IN), for the result countdown */
@@ -149,6 +151,7 @@ const initial = {
   chat: [],
   win: null,
   drawn: false,
+  resultOf: null,
   drawInfo: null,
   nextHandAt: null,
   gameEnd: null,
@@ -216,6 +219,16 @@ export const useGame = create<GameState>((set, get) => ({
         if (room && room.status === "WAITING") set({ room: { ...room, status: "IN_GAME" } });
         const mine = get().seat;
         const stillActing = mine !== null && view.acting.includes(mine);
+        const prev = get().view;
+        if (view.phase !== "ENDED" && prev && prev.game_id !== view.game_id) {
+          // a new hand is being played: if NEXT_ROUND was missed (connection lost during the
+          // result), the old result must not cover it
+          const s = get();
+          if (s.win || s.drawn || s.nextHandAt !== null || s.gameEnd) {
+            useAccount.getState().resetHandRewards();
+            set({ win: null, drawn: false, drawInfo: null, nextHandAt: null, gameEnd: null, log: [] });
+          }
+        }
         set({ view, ...(stillActing ? {} : { legal: [], deadline: null }) });
         break;
       }
@@ -233,16 +246,23 @@ export const useGame = create<GameState>((set, get) => ({
         break;
       }
       case "WIN_DECLARED":
-        set({ win: p as unknown as WinPayload, legal: [], deadline: null, waits: {} });
+        if (p.game_id && p.game_id === get().resultOf) break;  // already shown, maybe dismissed
+        set({ resultOf: (p.game_id as string | undefined) ?? null, win: p as unknown as WinPayload,
+          legal: [], deadline: null, waits: {} });
         break;
       case "ROUND_DRAW":
-        set({ drawn: true, legal: [], deadline: null,
+        if (p.game_id && p.game_id === get().resultOf) break;
+        set({ resultOf: (p.game_id as string | undefined) ?? null, drawn: true, legal: [], deadline: null,
           drawInfo: Array.isArray(p.tenpai)
             ? { tenpai: p.tenpai as boolean[], declared: (p.declared as boolean[] | undefined) ?? [] } : null });
         break;
-      case "NEXT_HAND_IN":
-        set({ nextHandAt: Date.now() + Number(p.seconds ?? 0) * 1000 });
+      case "NEXT_HAND_IN": {
+        const at = Date.now() + Number(p.seconds ?? 0) * 1000;
+        const old = get().nextHandAt;
+        // a repeat of the same countdown must not restart its bar
+        if (old === null || Math.abs(old - at) > 1500) set({ nextHandAt: at });
         break;
+      }
       case "GAME_END":
         set({ gameEnd: p as unknown as GameEnd });
         break;
