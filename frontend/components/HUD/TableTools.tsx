@@ -8,6 +8,7 @@ import { Sheet } from "@/components/HUD/Sheet";
 import { SideSheet } from "@/components/HUD/SidePanel";
 import { typing } from "@/components/HUD/TableAccess";
 import { TaiTable } from "@/components/HUD/TaiTable";
+import { TAI_RULES, taiRulesSummary } from "@/lib/taiRules";
 import { LocaleToggle } from "@/components/I18n/LocaleToggle";
 import { PHRASES } from "@/content/phrases";
 import { metNow } from "@/content/taiTable";
@@ -104,6 +105,7 @@ export function TableTools({ names }: { names: string[] }) {
   const seated = useGame((s) => s.seat !== null);
   const view = useGame((s) => s.view);
   const room = useGame((s) => s.room);
+  const taiRules = room?.config.tai_rules ?? "gamesofa";
   const t = useT();
   const [sheet, setSheet] = useState<"tai" | "record" | null>(null);
 
@@ -156,7 +158,12 @@ export function TableTools({ names }: { names: string[] }) {
       </Popover>
       {sheet === "tai" && (
         <Sheet wide label={t("台數表")} title={t("台數表")} onClose={() => setSheet(null)}>
-          <TaiTable met={metNow(view)} />
+          {taiRules !== "gamesofa" && (
+            <p className="mb-3 text-sm font-bold text-gold">
+              {t("台數規則：{name}（{list}）", { name: t(TAI_RULES[taiRules].label), list: taiRulesSummary(taiRules) ?? "" })}
+            </p>
+          )}
+          <TaiTable met={metNow(view)} values={TAI_RULES[taiRules].values} />
         </Sheet>
       )}
       {sheet === "record" && (

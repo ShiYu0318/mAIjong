@@ -15,4 +15,10 @@ test("a table can use another region's tai and everyone sees it before the start
   await friend.goto(page.url());
   await friend.getByRole("button", { name: "入座" }).click();
   await expect(friend.getByText(/台數規則：北部常見/)).toBeVisible();
+
+  // the table's own tai table shows the changed values
+  await page.getByRole("button", { name: "開始", exact: true }).click();
+  await expect(page.locator("canvas")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "台數表" }).click();
+  await expect(page.getByRole("dialog", { name: "台數表" }).getByText(/台數規則：北部常見/)).toBeVisible();
 });
