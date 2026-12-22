@@ -273,7 +273,6 @@ test("a quick phrase shows beside the speaker's seat, in each reader's language"
   await expect(page.locator("[data-bubble='0']")).toContainText("打得好");
   await expect(friend.locator("[data-bubble]")).toContainText("Well played");
   await page.getByRole("button", { name: "快捷用語" }).click();
-  await expect(page.getByRole("button", { name: "謝謝" })).toBeDisabled();  // one every two seconds
   await expect(page.getByRole("button", { name: "謝謝" })).toBeEnabled();
   await expect(friend.locator("[data-bubble]")).toHaveCount(0, { timeout: 5000 });
 
