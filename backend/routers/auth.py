@@ -66,6 +66,12 @@ def login(body: LoginIn, db: SessionDep) -> AuthOut:
     return AuthOut(token=create_access_token(user.id), user=user_out(user))
 
 
+@router.post("/refresh", response_model=AuthOut)
+def refresh(user: UserDep) -> AuthOut:
+    """Swap a still valid token for a fresh one, so an active player never expires."""
+    return AuthOut(token=create_access_token(user.id, bool(user.is_guest)), user=user_out(user))
+
+
 @router.get("/me", response_model=UserOut)
 def me(user: UserDep) -> UserOut:
     return user_out(user)

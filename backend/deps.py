@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from backend.db import get_session
 from backend.models import User
-from backend.security import TokenError, decode_token
+from backend.security import TokenError, decode_token, outlived_upgrade
 
 SessionDep = Annotated[Session, Depends(get_session)]
 _bearer = HTTPBearer(auto_error=False)
@@ -26,6 +26,8 @@ def _user_from(creds: HTTPAuthorizationCredentials | None, db: Session) -> User 
     user = db.get(User, claims["sub"])
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "unknown user")
+    if not user.is_guest and outlived_upgrade(claims):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token")
     return user
 
 

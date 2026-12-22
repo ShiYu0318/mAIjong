@@ -398,6 +398,8 @@ const EN: Record<string, string> = {
   "今天沒有這個任務。": "That isn't one of today's missions.",
   "這已經是正式帳號了。": "This is already a registered account.",
   "請先登入。": "Please sign in first.",
+  "登入已過期": "Your session expired",
+  "有綁定帳號的話，請重新登入。": "If you saved your account, sign in again.",
   "登入已過期，請重新整理頁面。": "Your session expired. Reload the page.",
   "筆記不能是空的。": "A note can't be empty.",
   "找不到這場牌局。": "That game doesn't exist.",

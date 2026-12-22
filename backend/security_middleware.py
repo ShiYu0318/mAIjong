@@ -65,8 +65,10 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         ip = client_ip(request)
         path = request.url.path
         if path.startswith("/api/"):
-            bucket = self.auth if path.startswith("/api/v1/auth/") and request.method == "POST" \
-                else self.api
+            # refreshing needs a valid token, so it must not use up the sign-in attempts
+            strict = path.startswith("/api/v1/auth/") and request.method == "POST" \
+                and path != "/api/v1/auth/refresh"
+            bucket = self.auth if strict else self.api
             if not bucket.allow(ip):
                 return JSONResponse({"detail": "too many requests, slow down"}, status_code=429,
                                     headers={"Retry-After": "10"})

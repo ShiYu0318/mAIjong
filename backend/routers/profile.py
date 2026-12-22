@@ -34,7 +34,7 @@ def guest(db: SessionDep) -> AuthOut:
     db.flush()
     progression.get_progress(db, user)
     db.commit()
-    return AuthOut(token=create_access_token(user.id), user=user_out(user))
+    return AuthOut(token=create_access_token(user.id, guest=True), user=user_out(user))
 
 
 class UpgradeIn(BaseModel):

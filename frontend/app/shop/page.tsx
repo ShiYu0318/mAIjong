@@ -44,14 +44,15 @@ function Preview({ slot, id }: { slot: CosmeticSlot; id: string }) {
 export default function ShopPage() {
   const t = useT();
   const loaded = useAccount((s) => s.loaded);
+  const userId = useAccount((s) => s.user?.id); // set late when the first load had to be retried
   const refresh = useAccount((s) => s.refreshProfile);
   const [slot, setSlot] = useState<CosmeticSlot>("tile_back");
   const [items, setItems] = useState<Record<CosmeticSlot, ShopItem[]> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (loaded) profileApi.shop().then((d) => setItems(d.items)).catch(() => setError(t("無法載入商店。")));
-  }, [loaded, t]);
+    if (loaded) profileApi.shop().then((d) => { setItems(d.items); setError(null); }).catch(() => setError(t("無法載入商店。")));
+  }, [loaded, userId, t]);
 
   const act = async (fn: () => Promise<unknown>, sound: () => void) => {
     setError(null);
