@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import secrets
 import uuid
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 
-from backend import progression
-from backend.deps import SessionDep, UserDep
+from backend import history, progression
+from backend.deps import PageParam, SessionDep, UserDep
 from backend.models import User
 from backend.routers.auth import (
     AuthOut,
@@ -70,6 +70,18 @@ def my_profile(db: SessionDep, user: UserDep) -> dict[str, Any]:
     data = progression.profile(db, user)
     db.commit()  # first visit of the day assigns missions
     return {"user": user_out(user).model_dump(), **data}
+
+
+@router.get("/profile/stats")
+def my_stats(db: SessionDep, user: UserDep) -> dict[str, Any]:
+    return history.stats(db, user.id)
+
+
+@router.get("/profile/history")
+def my_history(db: SessionDep, user: UserDep, page: PageParam = 1,
+               limit: Annotated[int, Query(ge=1, le=20)] = 5) -> dict[str, Any]:
+    """The player's matches with their hands, public or not: only their own account asks."""
+    return history.matches(db, user.id, max(1, page), limit)
 
 
 @router.post("/profile/bonus")

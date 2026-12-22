@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from backend.deps import OptionalUserDep, PageParam, SessionDep, UserDep
-from backend.models import Game, ReplayAnnotation, User
+from backend.models import Game, GamePlayer, ReplayAnnotation, User
 from backend.persistence import read_replay
 from backend.replay import ReplayError, build_frames
 from backend.review import review_hand
@@ -99,11 +99,12 @@ def user_games(user_id: str, db: SessionDep, viewer: OptionalUserDep, page: Page
     """A player's hands; the ones that are not public are listed for that player only."""
     own = viewer is not None and viewer.id == user_id
     limit = max(1, min(100, limit))
-    rows = db.scalars(select(Game).order_by(Game.created_at.desc()).limit(2000)).all()
-    mine = [g for g in rows if (own or g.is_public)
-            and any(s and s.get("user_id") == user_id for s in g.seats)]
-    start = (max(1, page) - 1) * limit
-    return [game_out(g) for g in mine[start:start + limit]]
+    query = select(Game).join(GamePlayer, GamePlayer.game_id == Game.id) \
+        .where(GamePlayer.user_id == user_id).order_by(Game.created_at.desc(), Game.id)
+    if not own:
+        query = query.where(Game.is_public.is_(True))
+    rows = db.scalars(query.offset((max(1, page) - 1) * limit).limit(limit))
+    return [game_out(g) for g in rows]
 
 
 class AnnotationIn(BaseModel):

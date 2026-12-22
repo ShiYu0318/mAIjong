@@ -51,7 +51,13 @@ def init_db() -> None:
     from backend import models
 
     engine = get_engine()
+    new_players = not inspect(engine).has_table("game_players")
     models.Base.metadata.create_all(engine)
+    if new_players:  # hands stored before the table existed
+        from backend.history import backfill
+
+        with engine.begin() as conn:
+            backfill(conn)
     existing = inspect(engine)
     with engine.begin() as conn:
         for table in models.Base.metadata.sorted_tables:
