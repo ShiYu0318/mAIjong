@@ -685,6 +685,7 @@ for (const [width, height] of [[390, 844], [390, 664], [844, 390], [667, 375]]) 
     await expect(page.getByRole("heading", { name: "AI 的判斷" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "結果" })).toBeVisible();
     for (const panel of await panels.all()) await expect(panel).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("canvas")).toBeVisible({ timeout: 30_000 });  // loaded on its own
     // the canvas follows the table area when the details take part of it
     await expect.poll(() => page.evaluate(() => {
       const c = document.querySelector("canvas")!.getBoundingClientRect();
