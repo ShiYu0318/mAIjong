@@ -126,7 +126,8 @@ def generate_quiz(rng: random.Random, difficulty: int = 2) -> QuizPosition:
         while s.phase is not Phase.ENDED and step < 400:
             p = acting_players(s)[0]
             legal = get_legal_actions(s, p)
-            if s.phase is Phase.DISCARD and not s.declared_ting[p] and \
+            # right after a call some tiles may not be discarded, which the question cannot show
+            if s.phase is Phase.DISCARD and s.after_call is None and not s.declared_ting[p] and \
                     sum(a.type is ActionType.DISCARD for a in legal) >= 4:
                 positions.append((step, p))
             s, _ = apply_action(s, p, agents[p].act(s, p, legal))
