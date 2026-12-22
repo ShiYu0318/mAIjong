@@ -126,6 +126,7 @@ def test_agent_specs_are_checked_up_front(client, tmp_path, monkeypatch):
 
 def test_private_hands_are_listed_only_for_their_players(client):
     from backend.db import session_factory
+    from backend.history import record
     from backend.models import Game
     from tests.backend.conftest import auth, register
 
@@ -133,8 +134,11 @@ def test_private_hands_are_listed_only_for_their_players(client):
     bob, _ = register(client, "bob")
     with session_factory()() as db:
         for public in (True, False):
-            db.add(Game(round_wind=0, dealer_seq=0, is_public=public, result={"kind": "DRAW"},
-                        seats=[{"seat": 0, "name": "alice", "user_id": a["id"]}, None, None, None]))
+            game = Game(round_wind=0, dealer_seq=0, is_public=public, result={"kind": "DRAW"},
+                        seats=[{"seat": 0, "name": "alice", "user_id": a["id"]}, None, None, None])
+            db.add(game)
+            db.flush()
+            record(db, game)
         db.commit()
 
     def count(path, token=None):

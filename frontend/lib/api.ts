@@ -440,7 +440,48 @@ export interface ShopItem {
   equipped: boolean;
 }
 
+export interface PlayerStats {
+  hands: number;
+  wins: number;
+  self_draws: number;
+  deal_ins: number;
+  win_rate: number | null;
+  self_draw_share: number | null;
+  deal_in_rate: number | null;
+  avg_tai: number | null;
+  matches: number;
+  placements: number[];
+  avg_placement: number | null;
+  tai_types: { id: string; name: string; count: number }[];
+}
+
+export interface HistoryHand {
+  game_id: string;
+  seat: number;
+  round_wind: number;
+  hand_index: number;
+  dealer_streak: number;
+  outcome: "self_draw" | "win" | "deal_in" | "draw" | "other";
+  tai: number | null;
+  score_change: number;
+  taken_over: boolean;
+  created_at: string;
+}
+
+export interface HistoryMatch {
+  match_id: string;
+  created_at: string;
+  seat: number;
+  opponents: string[];
+  placement: number | null;
+  score: number;
+  hands: HistoryHand[];
+}
+
 export const profileApi = {
+  stats: () => api<PlayerStats>("/profile/stats"),
+  history: (page: number) =>
+    api<{ total: number; page: number; pages: number; matches: HistoryMatch[] }>(`/profile/history?page=${page}`),
   me: () => api<Profile>("/profile/me"),
   claimBonus: () => api<{ amount: number; coins: number; streak: number }>("/profile/bonus", { method: "POST" }),
   claimMission: (id: string) => api<{ reward: number; coins: number }>(`/profile/missions/${id}/claim`, { method: "POST" }),

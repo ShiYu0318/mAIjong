@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Float, ForeignKey, Integer, SmallInteger, String, Text
+from sqlalchemy import JSON, Float, ForeignKey, Index, Integer, SmallInteger, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -78,6 +78,26 @@ class Game(Base):
     # re-run from seed + actions after saving (SPEC 11): None = not checked yet
     replay_verified: Mapped[bool | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class GamePlayer(Base):
+    """How one hand went for one person in it (backend/history.py)."""
+
+    __tablename__ = "game_players"
+    __table_args__ = (Index("ix_game_players_user_created", "user_id", "created_at"),)
+    game_id: Mapped[str] = mapped_column(ForeignKey("games.id"), primary_key=True)
+    seat: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    match_id: Mapped[str] = mapped_column(String(36))  # the room; the hand itself without one
+    created_at: Mapped[datetime] = mapped_column()  # same as the game's
+    taken_over: Mapped[bool] = mapped_column(default=False)  # a bot was playing at the end
+    won: Mapped[bool] = mapped_column(default=False)
+    self_draw: Mapped[bool] = mapped_column(default=False)
+    dealt_in: Mapped[bool] = mapped_column(default=False)
+    tai: Mapped[int] = mapped_column(Integer, default=0)  # of their own win
+    score_change: Mapped[int] = mapped_column(Integer, default=0)
+    tai_types: Mapped[list[Any]] = mapped_column(default=list)
+    placement: Mapped[int | None] = mapped_column(SmallInteger)  # on a match's last hand
 
 
 class GameEvent(Base):

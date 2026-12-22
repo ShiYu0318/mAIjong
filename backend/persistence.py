@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from backend import history
 from backend.config import get_settings
 from backend.models import Game, GameEvent
 from backend.storage import get_storage
@@ -91,6 +92,9 @@ def save_hand(
         is_public=is_public,
     )
     db.add(game)
+    db.flush()  # the rows below refer to it
+    if scenario is None:
+        history.record(db, game)
     now = time.time()
     for ev in events:
         db.add(GameEvent(

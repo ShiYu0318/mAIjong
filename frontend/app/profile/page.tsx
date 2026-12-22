@@ -9,6 +9,7 @@ import { CoinIcon } from "@/components/Game/CoinCounter";
 import { Panel } from "@/components/Game/Panel";
 import { ProgressBar } from "@/components/Game/ProgressBar";
 import { RankBadge } from "@/components/Game/RankBadge";
+import { Record } from "@/components/Profile/Record";
 import { localName, useT } from "@/lib/i18n";
 import { useAccount } from "@/store/accountStore";
 import { GameIcon } from "@/components/Game/GameIcon";
@@ -17,7 +18,6 @@ import { Lock, Trophy } from "lucide-react";
 export default function ProfilePage() {
   const t = useT();
   const profile = useAccount((s) => s.profile);
-  const stats = profile?.stats ?? {};
   return (
     <main className="mx-auto max-w-6xl px-4 pt-4 pb-12 sm:px-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -52,19 +52,7 @@ export default function ProfilePage() {
               )}
             </div>
           </section>
-          <section className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {[
-              [t("打過的手數"), stats.hands ?? 0],
-              [t("胡牌"), stats.wins ?? 0],
-              [t("自摸"), stats.self_draws ?? 0],
-              [t("完成場數"), stats.matches ?? 0],
-            ].map(([label, value]) => (
-              <Panel key={String(label)} className="text-center">
-                <p className="text-sm text-mist">{label}</p>
-                <p className="mt-1 font-display text-4xl font-black tabular">{value}</p>
-              </Panel>
-            ))}
-          </section>
+          <Record userId={profile.user.id} />
           <Panel title={t("成就")} className="mt-5">
             <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {profile.achievements.map((a) => (
