@@ -1,5 +1,5 @@
 """Cross-check the tai scorer against a second implementation, written straight from the
-published 神來也 tai table (docs/RULES.md) and sharing no code with engine/score.py."""
+published 神來也 tai table (README) and sharing no code with engine/score.py."""
 
 from __future__ import annotations
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from engine import tiles
 from engine.hand import Meld, MeldType
 from engine.score import (
+    TAI_PRESETS,
     FlowerWin,
     ScoringRules,
     WinContext,
@@ -294,3 +295,35 @@ def test_chicken_hand_and_cap():
     big = ctx("東東東 西西西 中中中 白白白 發發 北北", "北", seat=WEST)
     s = settle(big, ScoringRules(100, 50, tai_cap=10))
     assert s.tai_by_payer[2] == 10
+
+
+def test_regional_presets_change_only_the_listed_values():
+    honors = ctx("東東東 西西西 中中中 白白白 發發 北北", "北", seat=WEST)
+    flush = ctx("111m 222m 333m 555m 77m 88m", "7m", self_draw=True)
+    for name, values in TAI_PRESETS.items():
+        rules = ScoringRules.preset(name)
+        for c in (honors, flush):
+            default = score_hand(c)
+            got = {i.id: i.tai for i in score_hand(c, rules).items}
+            assert got == {i.id: values.get(i.id, i.tai) for i in default.items}
+            assert settle(c, rules).payments[1] >= settle(c).payments[1]
+    assert ScoringRules.preset("gamesofa") == ScoringRules()
+
+
+def test_rules_survive_json():
+    import json
+
+    rules = ScoringRules.preset("classic", 30, 10, 20)
+    assert ScoringRules(**json.loads(json.dumps(rules.to_dict()))) == rules
+    assert "tai" not in ScoringRules().to_dict()  # default replays keep their format
+
+
+def test_the_lobby_lists_the_same_presets():
+    import re
+    from pathlib import Path
+
+    ts = (Path(__file__).parents[2] / "frontend/lib/taiRules.ts").read_text(encoding="utf-8")
+    rows = re.findall(r"^  (\w+): \{ label: \"[^\"]+\", values: \{([^}]*)\} \}", ts, re.M)
+    shown = {name: {k: int(v) for k, v in re.findall(r"(T\d+): (\d+)", vals)}
+             for name, vals in rows}
+    assert shown == TAI_PRESETS

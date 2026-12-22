@@ -127,7 +127,7 @@ def _jsonable(v: Any) -> Any:
     if isinstance(v, Meld | Action):
         return v.to_dict()
     if isinstance(v, ScoringRules):
-        return {"base_points": v.base_points, "tai_points": v.tai_points, "tai_cap": v.tai_cap}
+        return v.to_dict()
     if isinstance(v, StrEnum):
         return v.value
     if isinstance(v, list | tuple):

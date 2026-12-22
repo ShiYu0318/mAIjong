@@ -12,6 +12,7 @@ import { TileImage } from "@/components/Hand/TileImage";
 import { ApiError, profileApi, rooms, saveTicket } from "@/lib/api";
 import { translate, useT } from "@/lib/i18n";
 import { sfx } from "@/lib/sfx";
+import { TAI_RULES, type TaiRules, taiRulesSummary } from "@/lib/taiRules";
 import { useAccount } from "@/store/accountStore";
 import { GameIcon } from "@/components/Game/GameIcon";
 import { Award, Bot, Check, FlaskConical, Gift, GraduationCap, type LucideIcon, Palette, Target, Trophy, Users, Zap } from "lucide-react";
@@ -36,6 +37,7 @@ export default function Lobby() {
   const [code, setCode] = useState("");
   const [timeLimit, setTimeLimit] = useState<number | null>(30);
   const [rounds, setRounds] = useState(1);
+  const [taiRules, setTaiRules] = useState<TaiRules>("gamesofa");
   const [seats, setSeats] = useState<(number | null)[]>([null, 3, 3, 3]);
 
   async function run(label: string, fn: () => Promise<void>) {
@@ -59,7 +61,7 @@ export default function Lobby() {
 
   const create = () =>
     run("create", async () => {
-      const r = await rooms.create("PRIVATE", { time_limit: timeLimit, rounds, bot_levels: seats });
+      const r = await rooms.create("PRIVATE", { time_limit: timeLimit, rounds, tai_rules: taiRules, bot_levels: seats });
       const j = await rooms.join(r.room_id, undefined, 0);
       saveTicket(r.room_id, j);
       router.push(`/room/${r.room_id}`);
@@ -181,6 +183,15 @@ export default function Lobby() {
                 <option value={3}>{t("三圈")}</option>
                 <option value={4}>{t("一將（四圈）")}</option>
               </select>
+            </label>
+            <label className="col-span-2 flex flex-col gap-1 text-sm text-white/80">
+              {t("台數規則")}
+              <select value={taiRules} onChange={(e) => setTaiRules(e.target.value as TaiRules)} className={select}>
+                {Object.entries(TAI_RULES).map(([id, r]) => <option key={id} value={id}>{t(r.label)}</option>)}
+              </select>
+              <span className="min-h-4 text-xs text-white/85" aria-live="polite">
+                {taiRulesSummary(taiRules) ?? t("各地算法不同，開打前先和朋友講好。")}
+              </span>
             </label>
           </div>
           <div className="mt-auto pt-6">
