@@ -1,7 +1,7 @@
 "use client";
 
 import { Ellipsis, ListOrdered, MessageCircle, ScrollText } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { SoundToggle } from "@/components/Game/SoundToggle";
 import { MatchRecord } from "@/components/HUD/MatchRecord";
 import { Sheet } from "@/components/HUD/Sheet";
@@ -107,20 +107,25 @@ export function TableTools({ names }: { names: string[] }) {
   const room = useGame((s) => s.room);
   const taiRules = room?.config.tai_rules ?? "gamesofa";
   const t = useT();
-  const [sheet, setSheet] = useState<"tai" | "record" | null>(null);
+  // each opening is its own object: a dialog reports its closing a moment later, and that must
+  // not close one opened again (B, B, B) in between
+  const [sheet, setSheet] = useState<{ id: "tai" | "record"; key: number } | null>(null);
+  const openings = useRef(0);
+  const open = useCallback((id: "tai" | "record") => setSheet({ id, key: ++openings.current }), []);
+  const close = () => setSheet((now) => (now === sheet ? null : now));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "b" || typing(e.target)) return;
-      const open = document.querySelector<HTMLDialogElement>("dialog[open]");
-      if (!open) setSheet("tai");
-      else if (open.querySelector("[data-tai-table]")) open.close();
+      const shown = document.querySelector<HTMLDialogElement>("dialog[open]");
+      if (!shown) open("tai");
+      else if (shown.querySelector("[data-tai-table]")) shown.close();
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [open]);
 
   const items = [
     { id: "tai" as const, label: t("台數表"), icon: ScrollText, keys: "B" },
@@ -132,7 +137,7 @@ export function TableTools({ names }: { names: string[] }) {
       <SideSheet names={names} />
       <div className="hidden items-center gap-3 lg:flex">
         {items.map(({ id, label, icon: Icon, keys }) => (
-          <button key={id} type="button" onClick={() => setSheet(id)} aria-haspopup="dialog" aria-label={label}
+          <button key={id} type="button" onClick={() => open(id)} aria-haspopup="dialog" aria-label={label}
             title={keys ? `${label} (${keys})` : label} aria-keyshortcuts={keys} className={ROUND}>
             <Icon size={18} strokeWidth={2.4} aria-hidden="true" />
           </button>
@@ -146,7 +151,7 @@ export function TableTools({ names }: { names: string[] }) {
               <button key={id} type="button" aria-haspopup="dialog"
                 onClick={() => {
                   close();  // the menu button has the focus again before the sheet takes it
-                  setSheet(id);
+                  open(id);
                 }}
                 className="flex items-center gap-3 rounded-xl bg-black/25 px-3 py-2 text-left font-bold hover:bg-black/45">
                 <Icon size={18} strokeWidth={2.4} aria-hidden="true" />{label}
@@ -156,8 +161,8 @@ export function TableTools({ names }: { names: string[] }) {
           </div>
         )}
       </Popover>
-      {sheet === "tai" && (
-        <Sheet wide label={t("台數表")} title={t("台數表")} onClose={() => setSheet(null)}>
+      {sheet?.id === "tai" && (
+        <Sheet key={sheet.key} wide label={t("台數表")} title={t("台數表")} onClose={close}>
           {taiRules !== "gamesofa" && (
             <p className="mb-3 text-sm font-bold text-gold">
               {t("台數規則：{name}（{list}）", { name: t(TAI_RULES[taiRules].label), list: taiRulesSummary(taiRules) ?? "" })}
@@ -166,8 +171,8 @@ export function TableTools({ names }: { names: string[] }) {
           <TaiTable met={metNow(view)} values={TAI_RULES[taiRules].values} />
         </Sheet>
       )}
-      {sheet === "record" && (
-        <Sheet wide label={t("本場戰績")} title={t("本場戰績")} onClose={() => setSheet(null)}>
+      {sheet?.id === "record" && (
+        <Sheet key={sheet.key} wide label={t("本場戰績")} title={t("本場戰績")} onClose={close}>
           <MatchRecord history={room?.match?.history ?? []} names={names} mySeat={view?.you ?? null} />
         </Sheet>
       )}

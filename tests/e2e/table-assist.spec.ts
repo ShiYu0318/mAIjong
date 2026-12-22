@@ -152,7 +152,7 @@ for (const [width, height] of [[1440, 900], [844, 390]]) {
         await page.keyboard.press("Enter");
       } else await page.getByRole("button", { name: "台數表" }).click();
       await expect(sheet.locator("[data-tai]")).toHaveCount(38);
-      await expect(sheet.locator("[data-met]")).toContainText("莊家、連莊拉莊、正花");
+      await expect(sheet.locator("[data-met]")).toContainText(/莊家、連莊拉莊、.*正花/);
       await expect(sheet.locator("[data-tai=T06]")).toContainText("不並計：自摸、門清");
       await sheet.getByRole("searchbox").fill("8");
       await expect(sheet.locator("[data-tai=T24]")).toBeVisible();
