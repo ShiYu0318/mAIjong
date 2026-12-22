@@ -18,7 +18,7 @@ from engine.actions import CHI_ACTIONS, Action, ActionType, encode_action
 from engine.hand import Meld, MeldType, add_tile, remove_tiles
 from engine.score import FlowerWin, ScoringRules, Settlement, WinContext, settle
 from engine.shanten import is_complete
-from engine.ting import tenpai_discards
+from engine.ting import tenpai_discards, waiting_tiles
 from engine.wall import WALL_RESERVE, deal, drawable, shuffled_wall
 
 
@@ -40,6 +40,13 @@ class Source(StrEnum):
 class IllegalAction(ValueError):
     pass
 
+
+# Version of the turn rules. Hands are stored as a seed plus actions, so a rule change must
+# not alter how older ones replay: records without a version were played under 1.
+#   1  original rules
+#   2  a declared hand may only kong when its waits stay the same; 過水 is lifted by
+#      discarding or adding to a pon a tile that does not win (any discard lifted it before)
+RULESET = 2
 
 LOW_SEQ = 2  # chi variants: offsets of the two hand tiles relative to the discard
 _CHI_OFFSETS = {
@@ -73,6 +80,7 @@ class GameState:
     events: list[dict[str, Any]] = field(default_factory=list)
     seed: int | None = None
     rules: ScoringRules = field(default_factory=ScoringRules)
+    ruleset: int = RULESET
     # --- bookkeeping for rules and scoring
     last_draw: int | None = None
     draw_source: Source = Source.DEAL
@@ -141,6 +149,7 @@ def new_game(
     scores: list[int] | None = None,
     rules: ScoringRules | None = None,
     game_id: str | None = None,
+    ruleset: int = RULESET,
 ) -> GameState:
     """Shuffle, deal, replace initial flowers and hand the dealer their first turn."""
     if seed is None:
@@ -166,6 +175,7 @@ def new_game(
         reserve=WALL_RESERVE,
         seed=seed,
         rules=rules or ScoringRules(),
+        ruleset=ruleset,
     )
     events: list[dict[str, Any]] = []
     _emit(s, events, "DEAL", dealer, extra={"hands": [list(h) for h in hands]})
@@ -259,6 +269,28 @@ def _can_self_win(s: GameState, p: int) -> bool:
     )
 
 
+def _keeps_waits(s: GameState, p: int, counts: list[int], t: int) -> bool:
+    """A declared hand is locked: a concealed kong may not change what it waits for (E15)."""
+    if s.ruleset < 2:
+        return True
+    if s.last_draw is None:
+        return False
+    n_melds = len(s.melds[p])
+    before, after = list(counts), list(counts)
+    before[s.last_draw] -= 1
+    after[t] -= 4
+    return waiting_tiles(before, n_melds) == waiting_tiles(after, n_melds + 1)
+
+
+def _lift_pass(s: GameState, p: int, t: int) -> None:
+    """過水 (E09): letting go of a tile that would not have won ends it. Call this once `t`
+    has left the hand."""
+    if s.pass_lock[p] and (
+        s.ruleset < 2 or t not in waiting_tiles(_counts(s, p), len(s.melds[p]))
+    ):
+        s.pass_lock[p] = False
+
+
 def _turn_actions(s: GameState, p: int) -> list[Action]:
     counts = _counts(s, p)
     n_melds = len(s.melds[p])
@@ -270,7 +302,8 @@ def _turn_actions(s: GameState, p: int) -> list[Action]:
         if s.last_draw is not None:
             acts.append(Action(ActionType.DISCARD, s.last_draw))
         if can_kong:
-            acts.extend(Action(ActionType.KONG, t) for t in range(34) if counts[t] == 4)
+            acts.extend(Action(ActionType.KONG, t) for t in range(34)
+                        if counts[t] == 4 and _keeps_waits(s, p, counts, t))
         return acts
 
     forbidden = _forbidden_discards(s)
@@ -340,7 +373,7 @@ def _discard(
     if declare:
         s.declared_ting[p] = True
         s.earth_ting[p] = s.n_discards[p] == 1 and not s.melds[p]
-    s.pass_lock[p] = False  # 過水 lifts once the player discards (OQ-01)
+    _lift_pass(s, p, t)
     s.after_call = None
     s.no_self_win = False
     s.last_draw = None
@@ -480,6 +513,8 @@ def _finish_added_kong(s: GameState, p: int, t: int, events: list[dict[str, Any]
         else m
         for m in s.melds[p]
     ]
+    if s.ruleset >= 2:
+        _lift_pass(s, p, t)  # an added kong counts as a discard here; a concealed one does not
     s.phase = Phase.DISCARD
     s.turn = p
     s.reserve += 1

@@ -15,7 +15,7 @@ def test_batch_stats_and_replayable_records(tmp_path: Path):
     records = list(read_records(path))
     assert len(records) == 20
     rec = records[0]
-    steps = list(replay_states(rec["seed"], rec["actions"]))
+    steps = list(replay_states(rec["seed"], rec["actions"], rec["ruleset"]))
     assert len(steps) == len(rec["actions"])
     state, p, aid = steps[-1]
     final, _ = apply_action(state, p, decode_action(aid))
