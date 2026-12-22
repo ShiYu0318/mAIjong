@@ -55,6 +55,10 @@ HINT_LIMIT_RANKED = 3
 QUICK_RATING_RANGE = 200.0  # SPEC 13 OQ-09: quick match pairs within ±200 before bots fill
 
 
+class NotSeated(ValueError):
+    """The token does not (or no longer) belong to whoever sits there."""
+
+
 class Socket(Protocol):
     async def send_json(self, data: Any) -> None: ...
 
@@ -79,6 +83,10 @@ class Seat:
     index: int
     user_id: str | None = None
     name: str = ""
+    # new for every stay: a ws token only opens the seat it was issued for, so the token of
+    # someone who left cannot act for the next person who sits here
+    nonce: str = ""
+    rating: float | None = None  # quick match: counted in the room's average
     bot_level: int | None = None  # set for bot seats
     agent: Agent | None = None
     agent_id: str | None = None  # a stored (community or house) agent seated here
@@ -184,10 +192,54 @@ class Room:
             idx = free[0]
         else:
             raise ValueError("room full")
-        self.seats[idx] = Seat(idx, user_id=user_id, name=name)
+        self.seats[idx] = Seat(idx, user_id=user_id, name=name, nonce=secrets.token_hex(8))
         self.touched_at = time.time()
         self._persist()
         return idx
+
+    def nonce(self, seat: int) -> str:
+        st = self.seats[seat]
+        return st.nonce if st is not None else ""
+
+    def rate(self, seat: int, rating: float) -> None:
+        """Count a quick-match player in the average newcomers are matched against."""
+        st = self.seats[seat]
+        if st is not None and st.rating is None:
+            st.rating = rating
+            self.quick_ratings.append(rating)
+
+    def _holder(self, seat: int, nonce: str) -> Seat | None:
+        """The person in the seat, if `nonce` is from their own token."""
+        st = self.seats[seat]
+        return st if st is not None and not st.is_bot and st.nonce == nonce else None
+
+    @property
+    def has_people(self) -> bool:
+        return any(s is not None and not s.is_bot for s in self.seats)
+
+    async def leave(self, seat: int, nonce: str) -> None:
+        """Free a seat before the start. A leaving host hands the table to another person."""
+        async with self.lock:
+            st = self._holder(seat, nonce)
+            if st is None:
+                raise NotSeated("not your seat")
+            if self.status != "WAITING":
+                raise ValueError("cannot leave a started game")
+            self.seats[seat] = None
+            if st.rating is not None:
+                with contextlib.suppress(ValueError):
+                    self.quick_ratings.remove(st.rating)
+            if self.host_id is not None and st.user_id == self.host_id:
+                # no account to hand it to: anyone at the table may start, as in a guest's room
+                self.host_id = next((s.user_id for s in self.seats if s and s.user_id), None)
+            self.touched_at = time.time()
+            self._persist()
+            await self._broadcast("ROOM_STATE", self.public())
+        for ws in st.sockets:  # their other tabs too
+            closer = getattr(ws, "close", None)
+            if closer is not None:
+                with contextlib.suppress(Exception):
+                    await closer(4403)
 
     def public(self) -> dict[str, Any]:
         cfg = self.config
@@ -212,13 +264,19 @@ class Room:
         }
 
     # ------------------------------------------------------------ connections
-    async def connect(self, seat: int | None, ws: Socket) -> None:
+    def holds(self, seat: int, ws: Socket) -> bool:
+        st = self.seats[seat]
+        return st is not None and ws in st.sockets
+
+    async def connect(self, seat: int | None, ws: Socket, nonce: str = "") -> bool:
+        """Attach a socket to a seat (or as a spectator); False if the seat is not theirs."""
         async with self.lock:
             if seat is None:
                 self.spectators.append(ws)
             else:
-                st = self.seats[seat]
-                assert st is not None
+                st = self._holder(seat, nonce)
+                if st is None:
+                    return False
                 if not st.sockets:  # the seat just came online: show it to everyone already here
                     await self._broadcast("ROOM_STATE", self.public())
                 st.sockets.append(ws)
@@ -234,6 +292,7 @@ class Room:
                     await self._broadcast("PLAYER_RECONNECTED", {"seat": seat})
             # still under the lock, so the next hand cannot start halfway through the sync
             await self._sync_one(seat, ws)
+        return True
 
     async def disconnect(self, seat: int | None, ws: Socket) -> None:
         async with self.lock:
@@ -243,10 +302,9 @@ class Room:
                     self.spectators.remove(ws)
                 return
             st = self.seats[seat]
-            if st is None:
+            if st is None or ws not in st.sockets:  # they left; the seat may be someone else's
                 return
-            with contextlib.suppress(ValueError):
-                st.sockets.remove(ws)
+            st.sockets.remove(ws)
             if st.sockets or st.is_bot:
                 return
             await self._mark_away(st)
@@ -740,7 +798,7 @@ class Room:
             "status": self.status, "config": asdict(self.config),
             "seats": [None if s is None else {
                 "index": s.index, "user_id": s.user_id, "name": s.name,
-                "bot_level": s.bot_level, "extension_used": s.extension_used,
+                "nonce": s.nonce, "bot_level": s.bot_level, "extension_used": s.extension_used,
                 "hints_used": s.hints_used,
             } for s in self.seats],
             "match": None if self.match is None else asdict(self.match),
@@ -785,6 +843,7 @@ class Room:
                 continue  # bots were recreated from config.bot_levels
             self.seats[raw["index"]] = Seat(
                 raw["index"], user_id=raw["user_id"], name=raw["name"],
+                nonce=raw.get("nonce", ""),
                 extension_used=raw["extension_used"], hints_used=raw["hints_used"],
                 disconnected_at=now if self.status in ("IN_GAME", "ROUND_END") else None)
         m = snap["match"]
@@ -920,7 +979,8 @@ class RoomManager:
         `rating` (the closest one); None means open a new room."""
         best: tuple[float, Room] | None = None
         for r in self.rooms.values():
-            if r.kind != "QUICK" or r.status != "WAITING" or all(s is not None for s in r.seats):
+            if r.kind != "QUICK" or r.status != "WAITING" or not r.has_people \
+                    or all(s is not None for s in r.seats):
                 continue
             avg = sum(r.quick_ratings) / len(r.quick_ratings) if r.quick_ratings else rating
             gap = abs(avg - rating)
@@ -934,8 +994,12 @@ class RoomManager:
         async def later() -> None:
             await asyncio.sleep(room.config.quick_wait)
             async with room.lock:
-                if room.status == "WAITING":
-                    await room._start_locked()
+                if room.has_people:
+                    if room.status == "WAITING":
+                        await room._start_locked()
+                    return
+            self._forget(room)  # everyone left: no table of bots playing for nobody
+            await self.store.delete(room.id)
 
         room._spawn(later())
 
@@ -958,11 +1022,14 @@ class RoomManager:
                 await self.store.delete(snap.get("id", ""))
         return restored
 
-    async def discard(self, room: Room) -> None:
-        """Forget a room here and in the store."""
+    def _forget(self, room: Room) -> None:
         self.rooms.pop(room.id, None)
         if self.by_code.get(room.code) == room.id:
             del self.by_code[room.code]
+
+    async def discard(self, room: Room) -> None:
+        """Drop a room here and in the store."""
+        self._forget(room)
         await room.close()
         if (writer := room._writer_task) is not None:  # it must not save the room again
             await asyncio.wait([writer])

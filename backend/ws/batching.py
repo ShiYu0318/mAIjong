@@ -17,6 +17,7 @@ log = logging.getLogger("maijong.ws")
 
 class _Sender(Protocol):
     async def send_json(self, data: Any) -> None: ...
+    async def close(self, code: int = 1000) -> None: ...
 
 
 def coalesce(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -50,6 +51,10 @@ class BatchingSocket:
             except Exception:  # closed socket; the receive loop handles the disconnect
                 log.debug("batched send failed", exc_info=True)
                 self._queue = []
+
+    async def close(self, code: int = 1000) -> None:
+        await self.drain()
+        await self.ws.close(code)
 
     async def drain(self) -> None:
         """Wait until everything queued so far has been written."""

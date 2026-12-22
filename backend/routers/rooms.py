@@ -10,8 +10,8 @@ from pydantic import BaseModel, Field
 from backend.deps import OptionalUserDep, SessionDep
 from backend.models import Room as RoomRow
 from backend.models import User, new_id
-from backend.security import create_ws_token
-from backend.ws.hub import Room, RoomConfig, RoomManager
+from backend.security import TokenError, create_ws_token, decode_token
+from backend.ws.hub import NotSeated, Room, RoomConfig, RoomManager
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
 
@@ -61,6 +61,10 @@ class JoinIn(BaseModel):
     name: str | None = Field(None, max_length=30)
 
 
+class LeaveIn(BaseModel):
+    ws_token: str
+
+
 class JoinOut(BaseModel):
     seat: int
     ws_token: str
@@ -90,7 +94,7 @@ async def quick_join(body: JoinIn, user: OptionalUserDep, manager: ManagerDep) -
     if room is None:
         room = manager.create(new_id(), "QUICK", RoomConfig(), None)
     out = _join(room, user, JoinIn(seat=None, name=body.name))
-    room.quick_ratings.append(rating)
+    room.rate(out.seat, rating)
     if created:
         await manager.schedule_quick_start(room)
     elif all(s is not None for s in room.seats):
@@ -124,7 +128,8 @@ def _join(room: Room, user: User | None, body: JoinIn) -> JoinOut:
         seat = room.join(user.id if user else None, name, body.seat)
     except ValueError as e:
         raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
-    token = create_ws_token(room.id, seat, user.id if user else None, name)
+    token = create_ws_token(room.id, seat, user.id if user else None, name,
+                            room.nonce(seat))
     return JoinOut(seat=seat, ws_token=token, room=room.public())
 
 
@@ -132,6 +137,26 @@ def _join(room: Room, user: User | None, body: JoinIn) -> JoinOut:
 def join_room(room_id: str, body: JoinIn, user: OptionalUserDep,
               manager: ManagerDep) -> JoinOut:
     return _join(_room_or_404(manager, room_id), user, body)
+
+
+@router.post("/{room_id}/leave")
+async def leave_room(room_id: str, body: LeaveIn, manager: ManagerDep) -> dict[str, Any]:
+    """Give up a seat before the start. The seat's own token is the proof: a player may
+    have no account."""
+    room = _room_or_404(manager, room_id)
+    try:
+        claims = decode_token(body.ws_token, "ws")
+    except TokenError as e:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token") from e
+    if claims.get("room") != room_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "not your seat")
+    try:
+        await room.leave(int(claims["seat"]), str(claims.get("nonce", "")))
+    except NotSeated as e:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
+    return room.public()
 
 
 @router.post("/{room_id}/start")

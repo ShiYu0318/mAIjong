@@ -33,7 +33,7 @@ def test_sweep_drops_only_finished_and_abandoned_rooms():
         room("new", "WAITING", 60)
         room("left", "WAITING", 36000)
         busy = room("busy", "WAITING", 0)
-        await busy.connect(0, Sock())
+        await busy.connect(0, Sock(), busy.nonce(0))
         busy.touched_at -= 36000  # someone has been waiting there for a long time
         assert await mgr.sweep() == 2
         assert set(mgr.rooms) == {"just-ended", "playing", "new", "busy"}

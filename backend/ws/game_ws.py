@@ -61,6 +61,7 @@ async def game_socket(ws: WebSocket, room_id: str, token: str | None = None,
     manager: RoomManager = ws.app.state.rooms
     room = manager.get(room_id)
     seat: int | None = None
+    nonce = ""
     if token:
         try:
             claims = decode_token(token, "ws")
@@ -70,7 +71,7 @@ async def game_socket(ws: WebSocket, room_id: str, token: str | None = None,
         if claims.get("room") != room_id:
             await _refuse(ws, 4403)
             return
-        seat = int(claims["seat"])
+        seat, nonce = int(claims["seat"]), str(claims.get("nonce", ""))
     if room is None:
         snap = await manager.store.load(room_id)
         if snap is None:
@@ -84,7 +85,10 @@ async def game_socket(ws: WebSocket, room_id: str, token: str | None = None,
     await ws.accept()
     METRICS.ws_connected()
     sock: Any = BatchingSocket(ws) if batch else ws
-    await room.connect(seat, sock)
+    if not await room.connect(seat, sock, nonce):  # the holder of this token left the seat
+        METRICS.ws_disconnected()
+        await ws.close(code=4403)
+        return
     bucket = TokenBucket(_limit("RATE_LIMIT_WS_PER_SEC", "20"), 1)  # per socket
     try:
         while True:
@@ -97,6 +101,8 @@ async def game_socket(ws: WebSocket, room_id: str, token: str | None = None,
                 continue
             if seat is None or not isinstance(msg, dict):
                 continue
+            if not room.holds(seat, sock):  # left the seat; someone else may sit there now
+                break
             if not bucket.allow("ws"):
                 await sock.send_json({"type": "ERROR", "payload": {
                     "code": "RATE_LIMIT", "message": "訊息太頻繁，請稍候"}})
