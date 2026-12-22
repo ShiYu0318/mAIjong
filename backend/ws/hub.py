@@ -37,6 +37,7 @@ from backend.ws.view import (
 )
 from engine.actions import Action, ActionType, decode_action, encode_action
 from engine.game import (
+    RULESET,
     GameState,
     IllegalAction,
     Phase,
@@ -694,6 +695,7 @@ class Room:
                 "hints_used": s.hints_used,
             } for s in self.seats],
             "match": None if self.match is None else asdict(self.match),
+            "ruleset": self.game.ruleset if self.game is not None else RULESET,
             "hand_seed": self.hand_seed, "actions": list(self.actions),
             "game_id": self.game.game_id if self.game is not None else None,
             "public": self.public(),
@@ -742,7 +744,7 @@ class Room:
         self.hand_seed = snap["hand_seed"]
         self.quick_ratings = list(snap.get("quick_ratings") or [])
         if self.status == "IN_GAME" and self.match is not None and self.hand_seed is not None:
-            g = start_hand(self.match, seed=self.hand_seed)
+            g = start_hand(self.match, seed=self.hand_seed, ruleset=snap.get("ruleset", 1))
             if snap.get("game_id"):
                 g = dataclasses.replace(g, game_id=snap["game_id"])  # replays stay linked
             for seat, aid in snap["actions"]:

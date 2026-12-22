@@ -78,7 +78,8 @@ def collect(task):
     arrays = {key: np.stack([row[key] for row in rows]) for key in rows[0]} if rows else None
     return {
         "seed": seed,
-        "record": {"seed": seed, "actions": trace, "result": state.result},
+        "record": {"seed": seed, "actions": trace, "ruleset": state.ruleset,
+                   "result": state.result},
         "arrays": arrays,
         "rows": len(rows),
         "rollouts": rollouts,

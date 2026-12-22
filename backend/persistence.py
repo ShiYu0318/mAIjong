@@ -73,6 +73,7 @@ def save_hand(
         **({"scenario": dict(scenario)} if scenario else {}),
         "rules": {"base_points": s.rules.base_points, "tai_points": s.rules.tai_points,
                   "tai_cap": s.rules.tai_cap},
+        "ruleset": s.ruleset,
         "scores_before": [s.scores[i] - (s.result.get("payments") or [0] * 4)[i]
                           for i in range(4)],
     }

@@ -19,7 +19,7 @@ def test_same_seat_next_observation_and_terminal_payment():
     data = transitions_from_record(rec, history_length=8)
     assert len(data['actions']) == len(rec['actions'])
     assert data['masks'][np.arange(len(data['actions'])), data['actions']].all()
-    replay = list(replay_states(rec['seed'], rec['actions']))
+    replay = list(replay_states(rec['seed'], rec['actions'], rec.get('ruleset', 1)))
     for seat in range(4):
         indices = np.flatnonzero(data['seats'] == seat)
         states = [s for s, p, _ in replay if p == seat]

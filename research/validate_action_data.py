@@ -52,7 +52,7 @@ def main():
                 raise ValueError('Duplicate sample pointer')
         else:
             row_at = {}
-        state = new_game(seed=seed)
+        state = new_game(seed=seed, ruleset=int(record.get('ruleset', 1)))
         for index, (seat, aid) in enumerate(record['actions']):
             if index in row_at:
                 row = row_at[index]

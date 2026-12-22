@@ -65,7 +65,8 @@ def test_collected_samples_replay_to_exact_teacher_decisions_and_visible_inputs(
     result = collect((7, 1.0, 1, 2, 8))
     data = result['arrays']
     assert result['rows'] > 0
-    replay = list(replay_states(7, result['record']['actions']))
+    replay = list(replay_states(7, result['record']['actions'],
+                                result['record']['ruleset']))
     assert np.all(data['candidate_mask'] <= data['legal_mask'])
     assert np.isnan(data['paired_wall_se']).all()  # One world does not estimate uncertainty.
     for row in range(result['rows']):
