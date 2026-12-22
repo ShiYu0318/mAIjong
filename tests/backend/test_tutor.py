@@ -105,3 +105,18 @@ def test_quiz_view_keeps_opponents_concealed_kongs_hidden():
     hidden, shown = view["opponent_melds"][1]
     assert hidden["type"] == "AN_KONG" and hidden["tiles"] == [None] * 4
     assert shown["tiles"] == [7, 7, 7] and view["opponent_melds"][2:] == [[], []]
+
+
+def test_every_tile_of_a_quiz_hand_can_be_answered():
+    """A hand that has just called may not discard some of its tiles: never a question."""
+    import random
+
+    from ai.explainability.analysis import generate_quiz
+    from engine.actions import ActionType
+    from engine.game import get_legal_actions
+
+    for seed in range(12):
+        q = generate_quiz(random.Random(seed), 1 + seed % 3)
+        legal = {a.tile for a in get_legal_actions(q.state, q.seat)
+                 if a.type is ActionType.DISCARD}
+        assert legal == set(q.state.hands[q.seat])
