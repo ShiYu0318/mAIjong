@@ -97,9 +97,14 @@ export function ReviewPanel({ review, name, failed, onRetry, step, onJump }: {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const jumped = useRef(false);
-  const jump = (k: number) => { jumped.current = true; onJump(k); };
+  const show = () => box.current?.scrollIntoView({ block: "nearest" });
+  const jump = (k: number) => {
+    if (k === step) return show();  // already on it: nothing will change to trigger the effect
+    jumped.current = true;
+    onJump(k);
+  };
   useEffect(() => {  // picked further down the list: bring the explanation into view
-    if (jumped.current) box.current?.scrollIntoView({ block: "nearest" });
+    if (jumped.current) show();
     jumped.current = false;
   }, [step]);
   if (failed) {
