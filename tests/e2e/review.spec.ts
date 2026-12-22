@@ -87,6 +87,10 @@ for (const [width, height] of [[1440, 900], [390, 844], [844, 390]]) {
     await expect(card).toContainText("可檢討");
     await expect(card).toContainText("實際");
     await expect(page.locator("[data-seat-panel]")).toHaveCount(4);
+    // picking the move that is already shown brings its card back too
+    await first.focus();
+    await page.keyboard.press("Enter");
+    await expect(card).toBeInViewport();
 
     await page.getByRole("tab", { name: "過程" }).click();
     await expect(card).toBeHidden();
