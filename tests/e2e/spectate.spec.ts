@@ -42,7 +42,7 @@ test("a link to a table that is playing lets people watch without a seat", async
   await page.getByRole("tab", { name: /聊天/ }).click();
   await page.getByRole("textbox", { name: "聊天訊息" }).fill("大家好");
   await page.getByRole("button", { name: "送出" }).click();
-  await expect(watcher.getByText("大家好")).toBeVisible();
+  await expect(watcher.locator("aside").getByText("大家好")).toBeVisible();
   await expect(watcher.getByRole("textbox")).toHaveCount(0);
 
   // someone who arrives later gets the same offer, and leaving is counted
