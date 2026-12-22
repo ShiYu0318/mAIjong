@@ -474,7 +474,7 @@ Compose 會啟動 PostgreSQL、Redis、SeaweedFS S3、後端與前端；網站�
 | 變數 | 作用 |
 | --- | --- |
 | `DATABASE_URL` | SQLite 或 PostgreSQL SQLAlchemy URL |
-| `SECRET_KEY`、`TOKEN_TTL_HOURS` | Token 簽章與帳號 token 有效期 |
+| `SECRET_KEY`、`TOKEN_TTL_HOURS`、`GUEST_TOKEN_TTL_HOURS` | Token 簽章、正式帳號與訪客 token 有效期 |
 | `CORS_ORIGINS` | 允許存取 API 的前端來源，以逗號分隔 |
 | `NEXT_PUBLIC_API_URL`、`NEXT_PUBLIC_WS_URL` | 瀏覽器連到的 HTTP／WebSocket 端點 |
 | `MAIJONG_DATA_DIR`、`REPLAY_DIR` | 應用資料與本機錄影目錄 |

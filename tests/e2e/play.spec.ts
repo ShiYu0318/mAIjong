@@ -310,3 +310,46 @@ test("result show counts down to the next hand and lists readiness on a draw", a
   await expect(page.getByText("聽牌 · 已宣告")).toBeVisible();
   await expect(page.getByText("未聽").first()).toBeVisible();
 });
+
+const TOKEN = "maijong.token";
+
+test("a guest keeps the account through an outage and catches up afterwards", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Lv.1").first()).toBeVisible();
+  const token = await page.evaluate((k) => localStorage.getItem(k), TOKEN);
+  let guests = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/auth/guest") && r.method() === "POST") guests++; });
+  for (const status of [0, 503, 429]) {
+    const handler = (r: import("@playwright/test").Route) =>
+      status ? r.fulfill({ status, json: { detail: "x" }, headers: { "access-control-allow-origin": "*" } }) : r.abort();
+    await page.route("**/api/v1/**", handler);
+    await page.reload();
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate((k) => localStorage.getItem(k), TOKEN), String(status)).toBe(token);
+    await page.unroute("**/api/v1/**", handler);
+    await expect(page.getByText("Lv.1").first()).toBeVisible({ timeout: 15_000 });  // retried on its own
+  }
+  expect(await page.evaluate((k) => localStorage.getItem(k), TOKEN)).toBe(token);
+  expect(guests).toBe(0);
+});
+
+test("a token the server refuses starts a new guest and says so", async ({ page }) => {
+  await page.addInitScript((k) => {
+    if (!sessionStorage.getItem("seeded")) localStorage.setItem(k, "expired.token.value");
+    sessionStorage.setItem("seeded", "1");
+  }, TOKEN);
+  await page.goto("/");
+  await expect(page.getByText("登入已過期")).toBeVisible();
+  await expect(page.getByText("Lv.1").first()).toBeVisible();
+  expect(await page.evaluate((k) => localStorage.getItem(k), TOKEN)).not.toBe("expired.token.value");
+});
+
+test("a token older than a day is renewed", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Lv.1").first()).toBeVisible();
+  await page.clock.setFixedTime(Date.now() + 25 * 3600 * 1000);
+  const refreshed = page.waitForResponse((r) => r.url().endsWith("/auth/refresh") && r.request().method() === "POST");
+  await page.reload();
+  const { token } = await (await refreshed).json();
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), TOKEN)).toBe(token);
+});

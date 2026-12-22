@@ -32,6 +32,16 @@ export function setAuthToken(token: string | null) {
   }
 }
 
+/** Seconds since the server issued this token, or null when it cannot be read. */
+export function tokenAge(token: string): number | null {
+  try {
+    const { iat } = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { iat?: number };
+    return typeof iat === "number" ? Date.now() / 1000 - iat : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Server error details a player can run into, worded for the interface. */
 const SERVER_ERRORS: Record<string, string> = {
   "game already started": "牌局已經開始，無法加入。",
@@ -325,6 +335,7 @@ export const account = {
   login: (email: string, password: string) =>
     api<{ token: string; user: UserInfo }>("/auth/login", { method: "POST", json: { email, password } }),
   me: () => api<UserInfo>("/auth/me"),
+  refresh: () => api<{ token: string; user: UserInfo }>("/auth/refresh", { method: "POST" }),
   guest: () => api<{ token: string; user: UserInfo }>("/auth/guest", { method: "POST" }),
   upgrade: (username: string, email: string, password: string) =>
     api<{ token: string; user: UserInfo }>("/auth/upgrade", { method: "POST", json: { username, email, password } }),
