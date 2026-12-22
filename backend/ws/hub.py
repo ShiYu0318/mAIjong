@@ -33,6 +33,7 @@ from backend.ws.view import (
     draw_summary,
     legal_actions_payload,
     masked_state,
+    match_history,
     visible_event,
 )
 from engine.actions import Action, ActionType, decode_action, encode_action
@@ -53,6 +54,14 @@ log = logging.getLogger("maijong.hub")
 HINT_COOLDOWN = 5.0
 HINT_LIMIT_RANKED = 3
 QUICK_RATING_RANGE = 200.0  # SPEC 13 OQ-09: quick match pairs within ±200 before bots fill
+
+
+# quick phrases by id: clients show them in their own language (frontend/content/phrases.ts)
+PHRASES = {
+    "hello": "你好", "luck": "加油", "nice": "打得好", "phew": "好險",
+    "hurry": "快一點嘛", "sorry": "不好意思", "thanks": "謝謝", "again": "再來一局",
+}
+PHRASE_COOLDOWN = 2.0
 
 
 class NotSeated(ValueError):
@@ -97,6 +106,7 @@ class Seat:
     extension_used: bool = False
     hints_used: int = 0
     last_hint_at: float = 0.0
+    last_phrase_at: float = 0.0
 
     @property
     def is_bot(self) -> bool:
@@ -255,12 +265,14 @@ class Room:
             "config": {
                 "time_limit": cfg.time_limit, "rounds": cfg.rounds,
                 "base_points": cfg.base_points, "tai_points": cfg.tai_points,
-                "tai_cap": cfg.tai_cap, "tai_rules": cfg.tai_rules, "bot_levels": cfg.bot_levels,
+                "tai_cap": cfg.tai_cap, "tai_rules": cfg.tai_rules,
+                "bot_levels": cfg.bot_levels, "tutor": cfg.tutor,
             },
             "match": None if self.match is None else {
                 "dealer": self.match.dealer, "dealer_streak": self.match.dealer_streak,
                 "round_wind": self.match.round_wind, "hands_played": self.match.hands_played,
                 "scores": self.match.scores, "finished": self.match.finished,
+                "history": match_history(self.match),
             },
         }
 
@@ -410,6 +422,8 @@ class Room:
                 text = clean_text(str(payload.get("message", "")))
                 if text:
                     await self._broadcast("CHAT", {"seat": seat, "message": text})
+            elif kind == "PHRASE":
+                await self._phrase(seat, payload.get("id"))
             elif kind == "ACTION":
                 await self._human_action(seat, payload)
             elif kind == "EXTEND_TIME":
@@ -420,6 +434,20 @@ class Room:
                 await self._hint(seat)
             else:
                 await self._error(seat, "UNKNOWN_MESSAGE", f"unknown type {kind!r}")
+
+    async def _phrase(self, seat: int, phrase: Any) -> None:
+        """A preset phrase: a chat line that also carries its id, so others can translate it."""
+        st = self.seats[seat]
+        if st is None or not isinstance(phrase, str) or phrase not in PHRASES:
+            await self._error(seat, "UNKNOWN_PHRASE", "沒有這句快捷用語")
+            return
+        now = time.time()
+        if now - st.last_phrase_at < PHRASE_COOLDOWN:
+            await self._error(seat, "PHRASE_COOLDOWN", "說太快了，請稍候再試")
+            return
+        st.last_phrase_at = now
+        await self._broadcast("CHAT", {"seat": seat, "message": PHRASES[phrase],
+                                       "phrase": phrase})
 
     async def _extend_time(self, seat: int) -> None:
         """15 more seconds, once per match, for a player who has to act now."""
