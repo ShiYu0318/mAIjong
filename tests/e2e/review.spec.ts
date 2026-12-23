@@ -15,14 +15,14 @@ async function playMatch(page: Page): Promise<Played> {
   const seat = await post(`/rooms/${room.room_id}/join`, {});
   const socket = `${api.replace(/^http/, "ws").replace("/api/v1", "")}/ws/game/${room.room_id}?token=${seat.ws_token}`;
   const ended = page.evaluate(([url, mine]) => new Promise<string[]>((resolve, reject) => {
-    const games: string[] = [];
+    const games = new Set<string>();  // a resync repeats the notice of the hand just saved
     const ws = new WebSocket(url as string);
     ws.onerror = () => reject(new Error("socket failed"));
     ws.onmessage = (e) => {
       const { type, payload } = JSON.parse(e.data);
       if (type === "JOINED") document.title = "joined";
-      if (type === "HAND_SAVED") games.push(payload.game_id);
-      if (type === "GAME_END") resolve(games);
+      if (type === "HAND_SAVED") games.add(payload.game_id);
+      if (type === "GAME_END") resolve([...games]);
       if (type !== "ACTION_REQUEST" || payload.player !== mine) return;
       const legal = payload.legal_actions as { action_type: string }[];
       const pick = ["HU", "PASS"].map((k) => legal.find((a) => a.action_type === k)).find(Boolean) ?? legal[0];
