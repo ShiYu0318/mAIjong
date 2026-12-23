@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 import pytest
@@ -49,7 +50,10 @@ def test_a_spectator_of_a_whole_match_sees_no_hidden_tile():
         await room.connect(None, watcher)
         await room.connect(room.join(None, "A"), me, room.nonce(0))
         await room.start()
-        for _ in range(20000):
+        # by the clock: hands are saved in threads, so the turns of this loop a match takes
+        # depend on how busy the machine is
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
             await asyncio.sleep(0)
             if room.status == "GAME_END" and not room.lock.locked():
                 break
