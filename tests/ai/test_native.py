@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -72,3 +73,37 @@ def test_policy_features_ignore_hidden_tiles() -> None:
     a, b = Hand(wall), Hand(other)
     for u, v in zip(a.encode(0), b.encode(0), strict=True):
         assert np.array_equal(u, v)
+
+
+def test_agent_view_matches_training_features() -> None:
+    from ai.native import Hand
+    from ai.native.agent import encode_view
+
+    for seed in range(40):
+        rng = random.Random(seed)
+        s = new_game(seed)
+        h = Hand(shuffled_wall(random.Random(seed)))
+        agent = RuleAgent(0.0, seed)
+        while s.phase is not Phase.ENDED:
+            p = acting_players(s)[0]
+            for name, u, v in zip(("tiles", "scalars", "mask"), encode_view(s, p), h.encode(p),
+                                  strict=True):
+                assert np.array_equal(u, v), (seed, name, np.argwhere(u != v)[:5])
+            legal = get_legal_actions(s, p)
+            a = rng.choice(legal) if rng.random() < 0.1 else agent.act(s, p, legal)
+            s, _ = apply_action(s, p, a)
+            h.apply(p, encode_action(a))
+
+
+def test_untrained_policy_plays_a_hand(tmp_path: Path) -> None:
+    import torch
+
+    from ai.native import dims
+    from ai.native.net import Policy
+    from ai.simulate import make_agent, play_hand
+
+    net = Policy(*dims()[:2], d=32, layers=1, heads=2)
+    path = tmp_path / "p.pt"
+    torch.save({"policy_config": net.config, "policy": net.state_dict()}, path)
+    s, _ = play_hand([make_agent(f"native:{path}", i) for i in range(4)], 3)
+    assert s.result is not None
