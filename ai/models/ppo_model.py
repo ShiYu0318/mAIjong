@@ -81,8 +81,9 @@ class ActorCritic(nn.Module):
         type_of = TYPE_OF.to(h.device)
         tile_of = TILE_OF.to(h.device)
         # a type is legal if any of its flat actions is legal
-        type_mask = torch.zeros(b, N_TYPES, dtype=torch.bool, device=h.device)
-        type_mask.scatter_reduce_(1, type_of.expand(b, -1), mask, reduce="amax")
+        # (uint8, because CUDA has no scatter kernel for bool)
+        type_mask = torch.zeros(b, N_TYPES, dtype=torch.uint8, device=h.device).scatter_reduce_(
+            1, type_of.expand(b, -1), mask.to(torch.uint8), reduce="amax").bool()
         type_logp = torch.log_softmax(self.type_head(h).masked_fill(~type_mask, NEG), dim=-1)
         flat = type_logp[:, type_of]  # (B, 108)
         for k, ty in enumerate(TILE_TYPES):
