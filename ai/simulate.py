@@ -105,6 +105,10 @@ def make_agent(spec: str, seed: int) -> Agent:
         from ai.agents.neural_agent import agent_from_checkpoint
 
         return agent_from_checkpoint(arg, 0.1, seed)
+    if name == "native" and arg:  # native:checkpoint, trained by ai.native.train (needs g++)
+        from ai.native.agent import NativeAgent
+
+        return NativeAgent(arg)
     if name == "sb3" and arg:  # Stable-Baselines3 MaskablePPO zip
         from ai.agents.sb3_agent import Sb3Agent
 
