@@ -13,6 +13,7 @@ information the policy also predicts every opponent's waits and tiles and the fi
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import os
@@ -73,6 +74,10 @@ def main() -> None:
     ap.add_argument("--eval-every", type=int, default=40)
     ap.add_argument("--eval-walls", type=int, default=12_000, help="per GPU")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--max-kl", type=float, default=0.02,
+                    help="stop the policy epoch above this step KL; undo the iteration above 2x")
+    ap.add_argument("--max-drop", type=float, default=6.0,
+                    help="return to the best checkpoint when it leads by this many points")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--init", type=Path, help="start from another run's last.pt")
     ap.add_argument("--aux", type=float, default=0.0, help="weight of the auxiliary targets")
@@ -93,7 +98,7 @@ def main() -> None:
     pi = Policy(planes, scalars, a.width, a.layers, aux=a.aux > 0).to(dev)
     vf = Critic(planes + oplanes, scalars + oscalars, a.width, max(2, a.layers - 2)).to(dev)
     ppi, pvf = list(pi.parameters()), list(vf.parameters())
-    opt = torch.optim.AdamW([{"params": ppi}, {"params": pvf}], lr=a.lr, betas=(0.9, 0.99),
+    opt = torch.optim.AdamW([{"params": ppi}, {"params": pvf}], lr=a.lr, betas=(0.9, 0.999),
                             weight_decay=1e-4, fused=True)
     start, spent = 0, 0.0
     if a.resume:
@@ -110,13 +115,29 @@ def main() -> None:
             missing, extra = pi.load_state_dict(ck["policy"], strict=False)
             assert not extra and all(k.startswith("aux_") for k in missing), (missing, extra)
             vf.load_state_dict(ck["critic"])
-        past = Policy(**ck["policy_config"]).to(dev).eval()
-        init_net = Policy(**ck["policy_config"]).to(dev).eval()
-        init_net.load_state_dict(ck["policy"])
+        plain = {**ck["policy_config"], "aux": False}
+        past = Policy(**plain).to(dev).eval()
+        init_net = Policy(**plain).to(dev).eval()
+        init_net.load_state_dict({k: w for k, w in ck["policy"].items()
+                                  if not k.startswith("aux_")})
         files = sorted(a.init.parent.glob("it*.pt"))[1:]
         files += sorted(out.glob("it*.pt")) if a.resume else []
         league = [torch.load(f, map_location="cpu", weights_only=True)["policy"] for f in files]
         league.append(ck["policy"])
+    # one bad update can wreck the policy, and self-play then feeds it its own bad games
+    def snapshot() -> dict[str, Any]:
+        return copy.deepcopy({"pi": pi.state_dict(), "vf": vf.state_dict(),
+                              "opt": opt.state_dict()})
+
+    def restore(state: dict[str, Any]) -> None:
+        pi.load_state_dict(state["pi"])
+        vf.load_state_dict(state["vf"])
+        opt.load_state_dict(copy.deepcopy(state["opt"]))
+
+    best, best_score, undone, reverted = snapshot(), -math.inf, 0, 0
+    if a.resume and (out / "best.pt").exists():
+        ck = torch.load(out / "best.pt", map_location=dev, weights_only=True)
+        best, best_score = {"pi": ck["policy"], "vf": ck["critic"], "opt": ck["opt"]}, ck["score"]
     pick = np.random.default_rng(a.seed * 1000 + rank + start)
     torch.manual_seed(a.seed * 1000 + rank + start * 7919)
     fpi, fvf = torch.compile(pi), torch.compile(vf)
@@ -223,9 +244,12 @@ def main() -> None:
         n_batch = int(stat[2]) // a.batch
         sums = torch.zeros(9, device=dev)
         count = 0
+        before, halted, worst = snapshot(), False, 0.0
         # ---- learn
         for _ in range(1 if bc else a.epochs):
             perm = idx[torch.randperm(len(idx), device=dev)]
+            if halted:
+                break
             for i in range(n_batch):
                 j = perm[i * a.batch:(i + 1) * a.batch]
                 x, v = flat["x"][j], flat["v"][j]
@@ -265,7 +289,16 @@ def main() -> None:
                     base = -(p * p.log() + (1 - p) * (1 - p).log())
                     aux = torch.stack([1 - wait / base, ready, 1 - result / ret[j].var()])
                 opt.zero_grad(set_to_none=True)
-                loss.backward()
+                loss.backward()  # before the check: this also frees the graph
+                if lg is not None and not bc:
+                    step_kl = kl.detach().clone()
+                    if world > 1:
+                        dist.all_reduce(step_kl)
+                        step_kl /= world
+                    if not float(step_kl) < a.max_kl:  # also catches NaN
+                        halted = True
+                        worst = float(step_kl)
+                        break
                 sync_grads(ppi + pvf, world)
                 if lg is not None:
                     nn.utils.clip_grad_norm_(ppi, 1.0)
@@ -275,12 +308,16 @@ def main() -> None:
                 main_stats = torch.stack([v_loss, kl, ent, clipped, acc, loss])
                 sums += torch.cat([main_stats, aux]).detach()
                 count += 1
+        if halted and not worst < 2 * a.max_kl:
+            restore(before)
+            undone += 1
         s = (sums / max(1, count)).tolist()
         rec: dict[str, Any] = {
             "iter": it, "hours": round((time.time() - t0) / 3600, 3), "phase":
             "bc" if bc else "warm" if warm else "ppo", "v_loss": s[0], "kl": s[1], "ent": s[2],
             "clip": s[3], "acc": s[4], "critic_ev": float(ev), "lr": lr,
             "read_waits": s[6], "ready_loss": s[7], "public_ev": s[8],
+            "halted": halted, "undone": undone, "reverted": reverted,
             "draws": float((pool.info[:, 1] < 0).mean()), "t_roll": t_roll,
             "sps": T * N * world / (time.time() - tick)}
         if not math.isfinite(s[5]):
@@ -300,7 +337,17 @@ def main() -> None:
                     all_d = [d]
                 r_ = summarise(np.concatenate(all_d))
                 rec[name] = {k: round(float(z), 4) for k, z in r_.items()}
-            if past is not None:
+            score = min(rec["cem"]["diff"], rec["mixed"]["diff"])  # identical on every rank
+            good = score > best_score - a.max_drop
+            if score > best_score:
+                best, best_score = snapshot(), score
+                if rank == 0:
+                    save("best", critic=vf.state_dict(), critic_config=vf.config,
+                         opt=opt.state_dict(), score=score)
+            elif not good:
+                restore(best)
+                reverted += 1
+            if past is not None and good:
                 league.append({k: w.detach().cpu().clone() for k, w in pi.state_dict().items()})
             if rank == 0:
                 save(f"it{it:06d}")
